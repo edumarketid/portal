@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="id" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduHadir - Sistem Absensi Digital Sekolah (v2.77)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: '#0A2540',
+            royal: '#1D4ED8',
+            gold: '#FACC15',
+            emerald: '#10B981',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .hero-gradient {
+      background: linear-gradient(135deg, #0A2540 0%, #103258 55%, #1D4ED8 100%);
+    }
+    .phone-frame {
+      box-shadow: 0 25px 50px -12px rgba(10, 37, 64, 0.35);
+    }
+    .scan-line {
+      position: absolute;
+      width: 100%;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #FACC15, transparent);
+      box-shadow: 0 0 12px #FACC15;
+      animation: scanMove 2.2s linear infinite;
+    }
+    @keyframes scanMove {
+      0% { top: 8%; opacity: 0.2; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 8%; opacity: 0.2; }
+    }
+    .tab-btn.active {
+      background-color: #1D4ED8;
+      color: #ffffff;
+      border-color: #1D4ED8;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+
+  <!-- Navbar -->
+  <header class="sticky top-0 z-50 bg-navy/95 backdrop-blur border-b border-white/10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-royal flex items-center justify-center text-white shadow-lg">
+          <i class="fa-solid fa-qrcode text-xl"></i>
+        </div>
+        <div>
+          <span class="text-white font-bold text-lg tracking-wide block leading-tight">EduHadir</span>
+          <span class="text-[11px] text-emerald font-semibold tracking-wider">SISTEM ABSENSI DIGITAL v2.77</span>
+        </div>
+      </div>
+
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-200">
+        <a href="#fitur" class="hover:text-gold transition">Fitur Utama</a>
+        <a href="#simulasi" class="hover:text-gold transition">Simulasi Aplikasi</a>
+        <a href="#admin" class="hover:text-gold transition">Mode Admin</a>
+        <a href="#daftar" class="bg-gold text-navy px-4 py-2 rounded-lg font-bold hover:bg-yellow-300 transition">
+          Daftar Sekolah
+        </a>
+      </nav>
+
+      <a href="#daftar" class="md:hidden bg-gold text-navy px-3.5 py-1.5 rounded-lg text-xs font-bold">
+        Daftar
+      </a>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero-gradient text-white relative overflow-hidden">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24 grid lg:grid-cols-2 gap-12 items-center">
+      <div class="space-y-6">
+        <div class="inline-flex items-center gap-2 bg-white/10 border border-white/20 px-3.5 py-1.5 rounded-full text-xs font-semibold text-gold">
+          <span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+          Versi 2.77 • Tetap Berjalan Tanpa Internet (Offline-First)
+        </div>
+        <h1 class="text-3xl sm:text-5xl font-extrabold leading-tight">
+          Inovasi Kecil untuk <span class="text-gold">Perubahan Besar</span> Absensi Sekolah
+        </h1>
+        <p class="text-slate-200 text-base sm:text-lg leading-relaxed max-w-xl">
+          Kelola kehadiran siswa lebih cepat, akurat, dan modern menggunakan Kartu QR Code Siswa. Dilengkapi Dashboard Eksekutif, Monitoring Real-time, Rekap Laporan F4, serta Notifikasi WhatsApp ke Wali Murid.
+        </p>
+
+        <div class="flex flex-wrap gap-3 pt-2">
+          <a href="#daftar" class="bg-gold text-navy font-bold px-6 py-3.5 rounded-xl hover:bg-yellow-300 transition shadow-lg inline-flex items-center gap-2">
+            <i class="fa-solid fa-school"></i> Daftarkan Sekolah Anda
+          </a>
+          <a href="https://wa.me/6285298875399?text=Halo%20Admin%20EduHadir%2C%20saya%20ingin%20tanya%20tentang%20Sistem%20Absensi%20Digital." target="_blank" class="bg-emerald hover:bg-emerald/90 text-white font-bold px-6 py-3.5 rounded-xl transition inline-flex items-center gap-2">
+            <i class="fa-brands fa-whatsapp text-lg"></i> Hubungi Admin
+          </a>
+        </div>
+
+        <div class="grid grid-cols-3 gap-4 pt-6 border-t border-white/15 max-w-lg">
+          <div>
+            <div class="text-2xl font-extrabold text-gold">100%</div>
+            <div class="text-xs text-slate-300">Mode Offline / Online</div>
+          </div>
+          <div>
+            <div class="text-2xl font-extrabold text-emerald">12+</div>
+            <div class="text-xs text-slate-300">Menu Mode Admin</div>
+          </div>
+          <div>
+            <div class="text-2xl font-extrabold text-white">&lt; 1 dtk</div>
+            <div class="text-xs text-slate-300">Kecepatan Scan QR</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mini Preview Phone -->
+      <div class="flex justify-center">
+        <div class="w-[300px] sm:w-[320px] bg-slate-900 rounded-[2.5rem] p-3 border-4 border-slate-700 phone-frame">
+          <div class="bg-navy rounded-[2rem] overflow-hidden text-white">
+            <!-- Header App -->
+            <div class="px-4 py-3 flex items-center justify-between border-b border-white/10">
+              <div>
+                <div class="text-[11px] font-bold tracking-wide">SISTEM ABSENSI DIGITAL</div>
+                <div class="text-[10px] text-slate-300">SMP NEGERI 5 WANGI-WANGI</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] text-emerald font-semibold flex items-center justify-end gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald"></span> Online
+                </div>
+                <div class="flex gap-1 mt-0.5">
+                  <span class="text-[9px] bg-emerald/20 text-emerald px-1.5 py-0.5 rounded font-semibold">v2.77</span>
+                  <span class="text-[9px] bg-gold/20 text-gold px-1.5 py-0.5 rounded font-semibold">PETUGAS</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scanner Preview -->
+            <div class="p-4 bg-gradient-to-b from-royal/30 to-navy">
+              <div class="flex items-center justify-between text-[10px] bg-slate-900/60 px-3 py-1.5 rounded-full mb-3">
+                <span>Mode Waktu: AUTO</span>
+                <span class="bg-royal px-2 py-0.5 rounded-full font-semibold">Belakang</span>
+              </div>
+
+              <div class="relative bg-gradient-to-br from-blue-600 to-indigo-900 rounded-2xl p-4 h-56 flex flex-col items-center justify-center border border-blue-400/40 overflow-hidden">
+                <div id="hero-scan-line" class="scan-line hidden"></div>
+                <i class="fa-solid fa-id-card text-5xl text-gold mb-2"></i>
+                <p class="text-xs font-bold text-center">Siap Memindai Kehadiran</p>
+                <p class="text-[10px] text-blue-100 text-center mt-1">Arahkan kamera ke kartu QR Code siswa</p>
+                <div id="hero-scan-result" class="hidden mt-3 bg-emerald text-white text-[10px] font-bold px-3 py-1 rounded-full">
+                  <i class="fa-solid fa-circle-check"></i> ADELIA SAPUTRI • HADIR
+                </div>
+              </div>
+
+              <button onclick="simulateHeroScan()" class="w-full mt-3 bg-royal hover:bg-blue-600 text-white text-xs font-bold py-2.5 rounded-xl transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-camera"></i> Simulasi Nyalakan Kamera
+              </button>
+            </div>
+
+            <!-- Bottom Nav -->
+            <div class="bg-white text-slate-500 px-3 py-2 flex items-center justify-between text-[9px] font-semibold">
+              <div class="text-center text-rose-500"><i class="fa-solid fa-chart-pie block text-sm mb-0.5"></i>Dashboard</div>
+              <div class="text-center text-blue-600"><i class="fa-solid fa-chart-line block text-sm mb-0.5"></i>Monitoring</div>
+              <div class="w-10 h-10 -mt-5 rounded-full bg-royal text-white flex items-center justify-center shadow-lg border-4 border-white">
+                <i class="fa-solid fa-qrcode text-base"></i>
+              </div>
+              <div class="text-center text-emerald"><i class="fa-solid fa-users block text-sm mb-0.5"></i>Data Siswa</div>
+              <div class="text-center text-amber-500"><i class="fa-solid fa-bars block text-sm mb-0.5"></i>Menu</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Keunggulan Utama -->
+  <section id="fitur" class="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center max-w-2xl mx-auto mb-12">
+      <span class="text-royal font-bold text-xs uppercase tracking-widest">Keunggulan Sistem</span>
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-navy mt-2">Dirancang Khusus untuk Kebutuhan Sekolah Modern</h2>
+    </div>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="w-12 h-12 rounded-xl bg-blue-100 text-royal flex items-center justify-center text-xl mb-4">
+          <i class="fa-solid fa-wifi"></i>
+        </div>
+        <h3 class="font-bold text-navy mb-2">Tetap Jalan Tanpa Internet</h3>
+        <p class="text-sm text-slate-600">Teknologi Queue Sync menyimpan hasil scan di perangkat dan otomatis mengirim ke server saat online.</p>
+      </div>
+
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="w-12 h-12 rounded-xl bg-emerald/15 text-emerald flex items-center justify-center text-xl mb-4">
+          <i class="fa-solid fa-bolt"></i>
+        </div>
+        <h3 class="font-bold text-navy mb-2">Proses Cepat & Akurat</h3>
+        <p class="text-sm text-slate-600">Deteksi kamera depan/belakang dengan mode waktu otomatis (realtime) pagi maupun siang/pulang.</p>
+      </div>
+
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="w-12 h-12 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center text-xl mb-4">
+          <i class="fa-solid fa-chart-pie"></i>
+        </div>
+        <h3 class="font-bold text-navy mb-2">Ringkasan Per Kelas & L/P</h3>
+        <p class="text-sm text-slate-600">Dashboard langsung menampilkan total siswa, Hadir, Terlambat, Alpa, Bolos, Izin/Sakit, serta jumlah L & P.</p>
+      </div>
+
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="w-12 h-12 rounded-xl bg-green-100 text-green-600 flex items-center justify-center text-xl mb-4">
+          <i class="fa-brands fa-whatsapp"></i>
+        </div>
+        <h3 class="font-bold text-navy mb-2">Kirim Presensi ke Wali</h3>
+        <p class="text-sm text-slate-600">Notifikasi status kehadiran siswa dapat langsung dikirim ke WhatsApp orang tua/wali murid.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Simulasi 4 Modul Interaktif -->
+  <section id="simulasi" class="py-16 bg-slate-100 border-y border-slate-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-2xl mx-auto mb-8">
+        <span class="text-royal font-bold text-xs uppercase tracking-widest">Coba Langsung</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-navy mt-2">Eksplorasi 4 Modul Utama EduHadir</h2>
+      </div>
+
+      <div class="flex flex-wrap justify-center gap-2 mb-8">
+        <button onclick="switchTab('scanner', this)" class="tab-btn active px-4 py-2 rounded-xl text-sm font-bold border border-slate-300 bg-white text-slate-700 transition">
+          <i class="fa-solid fa-qrcode mr-1"></i> Scanner QR
+        </button>
+        <button onclick="switchTab('dashboard', this)" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold border border-slate-300 bg-white text-slate-700 transition">
+          <i class="fa-solid fa-chart-pie mr-1"></i> Dashboard Utama
+        </button>
+        <button onclick="switchTab('monitoring', this)" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold border border-slate-300 bg-white text-slate-700 transition">
+          <i class="fa-solid fa-chart-line mr-1"></i> Monitoring
+        </button>
+        <button onclick="switchTab('siswa', this)" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold border border-slate-300 bg-white text-slate-700 transition">
+          <i class="fa-solid fa-users mr-1"></i> Data Siswa
+        </button>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm max-w-3xl mx-auto">
+        <!-- Tab Scanner -->
+        <div id="tab-scanner" class="tab-panel space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xl font-bold text-navy">Modul Scanner Kehadiran</h3>
+            <span class="text-xs font-semibold bg-emerald/15 text-emerald px-3 py-1 rounded-full">Auto Sync Ready</span>
+          </div>
+          <p class="text-sm text-slate-600">Tiga langkah mudah memindai kehadiran siswa setiap pagi dan siang:</p>
+          <div class="grid sm:grid-cols-3 gap-4 pt-2">
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center">
+              <div class="w-8 h-8 rounded-full bg-royal text-white font-bold text-sm flex items-center justify-center mx-auto mb-2">1</div>
+              <div class="font-bold text-sm text-navy">Siapkan Kartu QR</div>
+              <p class="text-xs text-slate-500 mt-1">Kartu identitas QR Code cetak dari aplikasi.</p>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center">
+              <div class="w-8 h-8 rounded-full bg-royal text-white font-bold text-sm flex items-center justify-center mx-auto mb-2">2</div>
+              <div class="font-bold text-sm text-navy">Aktifkan Kamera</div>
+              <p class="text-xs text-slate-500 mt-1">Pilih kamera depan atau belakang.</p>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center">
+              <div class="w-8 h-8 rounded-full bg-royal text-white font-bold text-sm flex items-center justify-center mx-auto mb-2">3</div>
+              <div class="font-bold text-sm text-navy">Pindai QR Code</div>
+              <p class="text-xs text-slate-500 mt-1">Data otomatis tersimpan & tersinkron.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab Dashboard -->
+        <div id="tab-dashboard" class="tab-panel hidden space-y-4">
+          <div class="bg-gradient-to-r from-royal to-indigo-700 text-white rounded-2xl p-5 flex items-center justify-between">
+            <div>
+              <div class="text-xs text-blue-100">Tingkat Kehadiran (Status Akhir)</div>
+              <div class="text-3xl font-extrabold mt-1">94%</div>
+              <div class="text-xs text-blue-100">84 dari 89 Siswa Hadir</div>
+            </div>
+            <i class="fa-solid fa-chart-column text-4xl text-white/30"></i>
+          </div>
+          <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="bg-emerald/10 rounded-xl p-3"><div class="text-[11px] font-bold text-emerald">HADIR</div><div class="text-xl font-extrabold text-navy">84</div></div>
+            <div class="bg-amber-50 rounded-xl p-3"><div class="text-[11px] font-bold text-amber-600">TERLAMBAT</div><div class="text-xl font-extrabold text-navy">2</div></div>
+            <div class="bg-rose-50 rounded-xl p-3"><div class="text-[11px] font-bold text-rose-600">ALPA</div><div class="text-xl font-extrabold text-navy">1</div></div>
+            <div class="bg-rose-50 rounded-xl p-3"><div class="text-[11px] font-bold text-rose-600">BOLOS</div><div class="text-xl font-extrabold text-navy">0</div></div>
+            <div class="bg-slate-100 rounded-xl p-3"><div class="text-[11px] font-bold text-slate-600">IZIN/SAKIT</div><div class="text-xl font-extrabold text-navy">2</div></div>
+            <div class="bg-purple-50 rounded-xl p-3"><div class="text-[11px] font-bold text-purple-600">KEGIATAN</div><div class="text-xl font-extrabold text-navy">0</div></div>
+          </div>
+          <div class="bg-navy text-white rounded-xl px-4 py-3 flex items-center justify-between text-xs font-bold">
+            <span>Keseluruhan (89 Siswa)</span>
+            <div class="flex gap-2">
+              <span class="bg-blue-500/30 px-2.5 py-1 rounded-full">L: 58</span>
+              <span class="bg-pink-500/30 px-2.5 py-1 rounded-full">P: 31</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab Monitoring -->
+        <div id="tab-monitoring" class="tab-panel hidden space-y-4">
+          <h3 class="text-xl font-bold text-navy">Monitoring Absensi & Input Manual</h3>
+          <p class="text-sm text-slate-600">Filter berdasarkan Tanggal, Kelas, Mode Sesi (Pagi/Siang), dan Status kehadiran untuk memantau grafik persentase per kelas secara cepat.</p>
+          <div class="grid sm:grid-cols-2 gap-3 text-xs">
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between"><span class="text-slate-500">Tanggal</span><span class="font-bold">18/12/2026</span></div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between"><span class="text-slate-500">Kelas</span><span class="font-bold">Semua Kelas</span></div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between"><span class="text-slate-500">Filter Mode Sesi</span><span class="font-bold">Mode Pagi</span></div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between"><span class="text-slate-500">Filter Status</span><span class="font-bold">Semua Status</span></div>
+          </div>
+        </div>
+
+        <!-- Tab Siswa -->
+        <div id="tab-siswa" class="tab-panel hidden space-y-4">
+          <h3 class="text-xl font-bold text-navy">Data Master Siswa</h3>
+          <div class="flex flex-wrap gap-2 text-xs font-bold">
+            <span class="bg-blue-50 text-royal px-3 py-1 rounded-full">KELAS 7: 31</span>
+            <span class="bg-blue-50 text-royal px-3 py-1 rounded-full">KELAS 8A: 32</span>
+            <span class="bg-blue-50 text-royal px-3 py-1 rounded-full">KELAS 9: 26</span>
+          </div>
+          <div class="space-y-2">
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+              <div><div class="font-bold text-sm text-navy">ADELIA SAPUTRI</div><div class="text-[11px] text-slate-500">ID: 001 | NIS/NIPD: -</div></div>
+              <span class="text-[11px] font-bold bg-emerald/15 text-emerald px-2.5 py-1 rounded-full">KELAS 8A</span>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+              <div><div class="font-bold text-sm text-navy">AFDIL</div><div class="text-[11px] text-slate-500">ID: 002 | NIS/NIPD: -</div></div>
+              <span class="text-[11px] font-bold bg-emerald/15 text-emerald px-2.5 py-1 rounded-full">KELAS 7</span>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+              <div><div class="font-bold text-sm text-navy">ALFIN</div><div class="text-[11px] text-slate-500">ID: 003 | NIS/NIPD: -</div></div>
+              <span class="text-[11px] font-bold bg-emerald/15 text-emerald px-2.5 py-1 rounded-full">KELAS 9</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12 Fitur Mode Admin -->
+  <section id="admin" class="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center max-w-2xl mx-auto mb-12">
+      <span class="text-emerald font-bold text-xs uppercase tracking-widest">Lengkap & Terpadu</span>
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-navy mt-2">12 Fitur Utama dalam Mode Admin</h2>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-file-excel text-emerald text-xl"></i><span class="font-semibold text-sm text-navy">Unggah Kolektif</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-user-plus text-teal-600 text-xl"></i><span class="font-semibold text-sm text-navy">Tambah Siswa</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-user-pen text-royal text-xl"></i><span class="font-semibold text-sm text-navy">Edit Data Siswa</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-calendar-days text-amber-500 text-xl"></i><span class="font-semibold text-sm text-navy">Atur Hari Libur</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-user-shield text-rose-500 text-xl"></i><span class="font-semibold text-sm text-navy">Tindak Lanjut</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-graduation-cap text-purple-600 text-xl"></i><span class="font-semibold text-sm text-navy">Pindah/Naik Kelas</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-file-lines text-blue-600 text-xl"></i><span class="font-semibold text-sm text-navy">Laporan Rekap</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-print text-indigo-600 text-xl"></i><span class="font-semibold text-sm text-navy">Cetak QR Code</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-key text-amber-600 text-xl"></i><span class="font-semibold text-sm text-navy">Ganti PIN Sekolah</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-brands fa-whatsapp text-green-600 text-xl"></i><span class="font-semibold text-sm text-navy">Kirim Presensi Ke Wali</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-circle-info text-emerald text-xl"></i><span class="font-semibold text-sm text-navy">Tentang Aplikasi</span></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center gap-3"><i class="fa-solid fa-gear text-purple-500 text-xl"></i><span class="font-semibold text-sm text-navy">Pengaturan</span></div>
+    </div>
+  </section>
+
+  <!-- Formulir Pendaftaran Sekolah -->
+  <section id="daftar" class="py-16 hero-gradient">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="bg-white rounded-3xl shadow-2xl overflow-hidden">
+        <div class="bg-navy text-white px-6 sm:px-10 py-7">
+          <h2 class="text-2xl sm:text-3xl font-extrabold">Formulir Pendaftaran Sekolah EduHadir</h2>
+          <p class="text-slate-300 text-sm mt-1">
+            Lengkapi data di bawah ini untuk aktivasi akun sekolah. Data akan dikirim langsung ke WhatsApp Admin EduHadir:
+            <a href="https://wa.me/6285298875399" target="_blank" class="text-gold font-bold underline">085298875399</a>
+          </p>
+        </div>
+
+        <form id="registerForm" class="p-6 sm:p-10 space-y-5">
+          <!-- Notifikasi -->
+          <div id="formAlert" class="hidden rounded-xl p-4 text-sm font-semibold"></div>
+
+          <div class="grid sm:grid-cols-2 gap-5">
+            <!-- NPSN -->
+            <div>
+              <label for="npsn" class="block text-sm font-bold text-navy mb-1.5">NPSN <span class="text-rose-500">*</span></label>
+              <input type="text" id="npsn" name="npsn" maxlength="8" inputmode="numeric" required
+                placeholder="Contoh: 40405030 (8 Digit)"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+              <p class="text-[11px] text-slate-500 mt-1">Wajib tepat 8 digit angka.</p>
+            </div>
+
+            <!-- Jenjang -->
+            <div>
+              <label for="jenjang" class="block text-sm font-bold text-navy mb-1.5">Jenjang <span class="text-rose-500">*</span></label>
+              <select id="jenjang" name="jenjang" required
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm bg-white">
+                <option value="">-- Pilih Jenjang --</option>
+                <option value="SD">SD</option>
+                <option value="SMP">SMP</option>
+                <option value="SMA">SMA</option>
+                <option value="SMK">SMK</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Nama Sekolah -->
+          <div>
+            <label for="namaSekolah" class="block text-sm font-bold text-navy mb-1.5">Nama Sekolah (Kapital) <span class="text-rose-500">*</span></label>
+            <input type="text" id="namaSekolah" name="namaSekolah" required
+              placeholder="CONTOH: SMP NEGERI 5 WANGI-WANGI"
+              class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm uppercase" />
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-5">
+            <!-- Nama Kepala Sekolah -->
+            <div>
+              <label for="namaKepsek" class="block text-sm font-bold text-navy mb-1.5">Nama Kepala Sekolah (dengan titel) <span class="text-rose-500">*</span></label>
+              <input type="text" id="namaKepsek" name="namaKepsek" required
+                placeholder="Contoh: Drs. Ahmad, M.Pd."
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+            </div>
+
+            <!-- NIP Kepala Sekolah -->
+            <div>
+              <label for="nipKepsek" class="block text-sm font-bold text-navy mb-1.5">NIP Kepala Sekolah</label>
+              <input type="text" id="nipKepsek" name="nipKepsek" inputmode="numeric"
+                placeholder="Contoh: 197001011995121001"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+              <p class="text-[11px] text-slate-500 mt-1">Kosongkan atau isi (-) jika belum/tidak ada.</p>
+            </div>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-5">
+            <!-- Username Login -->
+            <div>
+              <label for="username" class="block text-sm font-bold text-navy mb-1.5">Username Login <span class="text-rose-500">*</span></label>
+              <input type="text" id="username" name="username" required
+                placeholder="Contoh: smpn5wangiwangi"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+              <p class="text-[11px] text-slate-500 mt-1">Huruf/angka saja, tanpa spasi.</p>
+            </div>
+
+            <!-- Password -->
+            <div>
+              <label for="password" class="block text-sm font-bold text-navy mb-1.5">Password <span class="text-rose-500">*</span></label>
+              <div class="relative">
+                <input type="password" id="password" name="password" minlength="6" required
+                  placeholder="Minimal 6 karakter"
+                  class="w-full px-4 py-2.5 pr-11 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+                <button type="button" onclick="togglePassword()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy">
+                  <i id="eyeIcon" class="fa-solid fa-eye"></i>
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">Minimal 6 karakter.</p>
+            </div>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-5">
+            <!-- Nama Admin -->
+            <div>
+              <label for="namaAdmin" class="block text-sm font-bold text-navy mb-1.5">Nama Admin <span class="text-rose-500">*</span></label>
+              <input type="text" id="namaAdmin" name="namaAdmin" required
+                placeholder="Contoh: Budi Santoso"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+            </div>
+
+            <!-- Nomor WA Admin -->
+            <div>
+              <label for="waAdmin" class="block text-sm font-bold text-navy mb-1.5">Nomor WA Admin <span class="text-rose-500">*</span></label>
+              <input type="tel" id="waAdmin" name="waAdmin" inputmode="numeric" required
+                placeholder="Contoh: 081234567890"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-royal focus:ring-2 focus:ring-royal/20 outline-none text-sm" />
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-emerald hover:bg-emerald/90 text-white font-extrabold py-3.5 rounded-xl shadow-lg transition flex items-center justify-center gap-2 text-base mt-2">
+            <i class="fa-brands fa-whatsapp text-xl"></i> Daftar & Kirim ke Admin
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="bg-navy text-slate-300 py-8 border-t border-white/10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm">
+      <div class="flex items-center gap-2">
+        <i class="fa-solid fa-qrcode text-gold"></i>
+        <span class="font-bold text-white">EduHadir</span> — Sistem Absensi Digital v2.77
+      </div>
+      <div>
+        Kontak & Bantuan:
+        <a href="https://wa.me/6285298875399" target="_blank" class="text-gold font-bold hover:underline">
+          <i class="fa-brands fa-whatsapp"></i> 085298875399
+        </a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Floating WhatsApp Button -->
+  <a href="https://wa.me/6285298875399?text=Halo%20Admin%20EduHadir%2C%20saya%20ingin%20berkonsultasi%20mengenai%20Sistem%20Absensi%20Digital." target="_blank"
+     aria-label="Chat WhatsApp"
+     class="fixed bottom-5 right-5 z-50 w-14 h-14 bg-emerald hover:bg-green-600 text-white rounded-full shadow-2xl flex items-center justify-center text-2xl transition hover:scale-105">
+    <i class="fa-brands fa-whatsapp"></i>
+  </a>
+
+  <script>
+    const TARGET_WA = '6285298875399';
+
+    // Simulasi Scan di Hero
+    function simulateHeroScan() {
+      const scanLine = document.getElementById('hero-scan-line');
+      const result = document.getElementById('hero-scan-result');
+      result.classList.add('hidden');
+      scanLine.classList.remove('hidden');
+      setTimeout(() => {
+        scanLine.classList.add('hidden');
+        result.classList.remove('hidden');
+      }, 1600);
+    }
+
+    // Switch Tab 4 Modul
+    function switchTab(tabName, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + tabName).classList.remove('hidden');
+      btn.classList.add('active');
+    }
+
+    // Toggle Lihat Password
+    function togglePassword() {
+      const pwd = document.getElementById('password');
+      const icon = document.getElementById('eyeIcon');
+      if (pwd.type === 'password') {
+        pwd.type = 'text';
+        icon.classList.replace('fa-eye', 'fa-eye-slash');
+      } else {
+        pwd.type = 'password';
+        icon.classList.replace('fa-eye-slash', 'fa-eye');
+      }
+    }
+
+    // Format input otomatis
+    document.getElementById('npsn').addEventListener('input', function () {
+      this.value = this.value.replace(/\D/g, '').slice(0, 8);
+    });
+    document.getElementById('namaSekolah').addEventListener('input', function () {
+      this.value = this.value.toUpperCase();
+    });
+    document.getElementById('username').addEventListener('input', function () {
+      this.value = this.value.replace(/[^a-zA-Z0-9]/g, '');
+    });
+    document.getElementById('waAdmin').addEventListener('input', function () {
+      this.value = this.value.replace(/\D/g, '');
+    });
+
+    // Helper Notifikasi
+    function showAlert(message, type) {
+      const alertBox = document.getElementById('formAlert');
+      alertBox.classList.remove('hidden', 'bg-rose-50', 'text-rose-700', 'border-rose-200', 'bg-emerald/10', 'text-emerald', 'border-emerald/30');
+      alertBox.classList.add('border');
+      if (type === 'error') {
+        alertBox.classList.add('bg-rose-50', 'text-rose-700', 'border-rose-200');
+      } else {
+        alertBox.classList.add('bg-emerald/10', 'text-emerald', 'border-emerald/30');
+      }
+      alertBox.textContent = message;
+    }
+
+    // Submit Formulir ke WhatsApp
+    document.getElementById('registerForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+
+      const npsn = document.getElementById('npsn').value.trim();
+      const jenjang = document.getElementById('jenjang').value.trim();
+      const namaSekolah = document.getElementById('namaSekolah').value.trim().toUpperCase();
+      const namaKepsek = document.getElementById('namaKepsek').value.trim();
+      const nipKepsek = document.getElementById('nipKepsek').value.trim() || '-';
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+      const namaAdmin = document.getElementById('namaAdmin').value.trim();
+      const waAdmin = document.getElementById('waAdmin').value.trim();
+
+      if (!/^\d{8}$/.test(npsn)) {
+        showAlert('NPSN harus tepat 8 digit angka.', 'error');
+        return;
+      }
+      if (!/^[a-zA-Z0-9]+$/.test(username)) {
+        showAlert('Username Login hanya boleh huruf/angka tanpa spasi.', 'error');
+        return;
+      }
+      if (password.length < 6) {
+        showAlert('Password minimal 6 karakter.', 'error');
+        return;
+      }
+
+      const pesan = [
+        '*PENDAFTARAN SEKOLAH BARU - EDUHADIR*',
+        '----------------------------------------',
+        `NPSN : ${npsn}`,
+        `Jenjang : ${jenjang}`,
+        `Nama Sekolah : ${namaSekolah}`,
+        `Nama Kepala Sekolah : ${namaKepsek}`,
+        `NIP Kepala Sekolah : ${nipKepsek}`,
+        `Username Login : ${username}`,
+        `Password : ${password}`,
+        `Nama Admin : ${namaAdmin}`,
+        `Nomor WA Admin : ${waAdmin}`,
+        '----------------------------------------',
+        'Mohon bantu proses aktivasi akun sekolah kami. Terima kasih.'
+      ].join('\n');
+
+      const waUrl = `https://wa.me/${TARGET_WA}?text=${encodeURIComponent(pesan)}`;
+      showAlert('Data valid! Mengarahkan ke WhatsApp 085298875399 untuk menyelesaikan pendaftaran...', 'success');
+      window.open(waUrl, '_blank');
+    });
+  </script>
+</body>
+</html>
