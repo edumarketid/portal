@@ -494,3 +494,9 @@
     loadDashboard();
   });
 })();
+async function handleCetakLabelBosp() {
+  const barang = await window.EduAsetDB.getBarang();
+  // Contoh: filter hanya barang dari sumber dana yang mengandung kata "BOSP"
+  const barangBosp = barang.filter(b => (b.sumber_dana || '').toUpperCase().includes('BOSP'));
+  window.EduAsetPrintLabel.cetak(barangBosp, 'SMKN 1 WAKATOBI');
+}
