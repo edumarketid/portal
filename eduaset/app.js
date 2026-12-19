@@ -73,6 +73,28 @@
     toast._timer = setTimeout(() => { toast.style.display = 'none'; }, 3000);
   }
 
+// Helper upload foto barang ke Supabase Storage bucket aset-media
+  async function uploadFotoBarang(file, kodeBarang) {
+    if (!file || file.size === 0) return null;
+    const sb = DB.client;
+    const npsn = DB.npsn;
+    const ext = file.name.split('.').pop().toLowerCase() || 'jpg';
+    const cleanKode = String(kodeBarang || 'aset').replace(/[^a-zA-Z0-9_-]/g, '');
+    const filePath = `${npsn}/barang/${cleanKode}_${Date.now()}.${ext}`;
+
+    const { error: uploadErr } = await sb.storage
+      .from(cfg.STORAGE_BUCKET)
+      .upload(filePath, file, { upsert: true });
+
+    if (uploadErr) throw uploadErr;
+
+    const { data } = sb.storage
+      .from(cfg.STORAGE_BUCKET)
+      .getPublicUrl(filePath);
+
+    return data.publicUrl;
+  }
+  
   // 1. LOAD DASHBOARD
   async function loadDashboard() {
     try {
