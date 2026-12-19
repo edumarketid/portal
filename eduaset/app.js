@@ -55,7 +55,8 @@
     window.EduAsetPeminjaman?.load();
   } else if (target === 'scan') {
     window.EduAsetScanner?.open();
-  }
+  } else if (target === 'cetak') {
+  window.EduAsetCetak?.open();
 }
   // Notifikasi singkat (toast)
   function showToast(msg, type = 'success') {
