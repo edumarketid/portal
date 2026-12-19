@@ -1,4 +1,4 @@
-// app.js - Logika Utama PWA EduAset (Dashboard & CRUD Inventaris)
+// app.js - Logika Utama PWA EduAset (Dashboard + CRUD Tambah/Edit/Hapus Inventaris)
 (function () {
   const DB = window.EduAsetDB;
   const cfg = window.EDUASET_CONFIG;
@@ -13,7 +13,6 @@
     filterRuanganId: ''
   };
 
-  // Helper format Rupiah
   function formatRupiah(num) {
     return new Intl.NumberFormat('id-ID', {
       style: 'currency',
@@ -22,7 +21,6 @@
     }).format(Number(num) || 0);
   }
 
-  // Helper escape HTML agar aman dari karakter khusus
   function esc(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -32,39 +30,38 @@
   }
 
   // Navigasi antar halaman utama
- function switchView(target) {
-  // Matikan kamera jika pindah keluar dari tab scan
-  if (target !== 'scan') {
-    window.EduAsetScanner?.stop();
+  function switchView(target) {
+    if (target !== 'scan') {
+      window.EduAsetScanner?.stop();
+    }
+
+    state.activeView = target;
+    document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
+    const activeSec = document.getElementById('view-' + target);
+    if (activeSec) activeSec.classList.remove('hidden');
+
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.nav === target);
+    });
+
+    if (target === 'dashboard') {
+      loadDashboard();
+    } else if (target === 'inventaris') {
+      loadInventaris();
+    } else if (target === 'peminjaman') {
+      window.EduAsetPeminjaman?.load();
+    } else if (target === 'scan') {
+      window.EduAsetScanner?.open();
+    } else if (target === 'cetak') {
+      window.EduAsetCetak?.open();
+    }
   }
 
-  state.activeView = target;
-  document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
-  const activeSec = document.getElementById('view-' + target);
-  if (activeSec) activeSec.classList.remove('hidden');
-
-  document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.nav === target);
-  });
-
-  if (target === 'dashboard') {
-    loadDashboard();
-  } else if (target === 'inventaris') {
-    loadInventaris();
-  } else if (target === 'peminjaman') {
-    window.EduAsetPeminjaman?.load();
-  } else if (target === 'scan') {
-    window.EduAsetScanner?.open();
-  } else if (target === 'cetak') {
-  window.EduAsetCetak?.open();
-}
-  // Notifikasi singkat (toast)
   function showToast(msg, type = 'success') {
     let toast = document.getElementById('eduaset-toast');
     if (!toast) {
       toast = document.createElement('div');
       toast.id = 'eduaset-toast';
-      toast.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg transition-all duration-200 max-w-[90vw] text-center';
       document.body.appendChild(toast);
     }
     toast.className = `fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg max-w-[90vw] text-center ${
@@ -91,7 +88,7 @@
     }
   }
 
-  // 2. LOAD & RENDER INVENTARIS (GEDUNG, RUANGAN, BARANG)
+  // 2. LOAD & RENDER INVENTARIS
   async function loadInventaris() {
     const container = document.getElementById('view-inventaris');
     if (!container) return;
@@ -120,7 +117,6 @@
     const tab = state.activeInvTab;
 
     container.innerHTML = `
-      <!-- Header & Tab Switcher -->
       <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-100 space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-bold text-slate-800">Inventaris & Ruangan</h2>
@@ -154,7 +150,6 @@
         ` : ''}
       </div>
 
-      <!-- List Konten -->
       <div id="inv-list" class="space-y-2.5 pb-4">
         ${tab === 'barang' ? renderBarangList() : tab === 'ruangan' ? renderRuanganList() : renderGedungList()}
       </div>
@@ -162,7 +157,7 @@
 
     lucide.createIcons();
 
-    // Event tab
+    // Event tab switcher
     container.querySelectorAll('[data-inv-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         state.activeInvTab = btn.dataset.invTab;
@@ -170,11 +165,26 @@
       });
     });
 
-    // Event tombol tambah
+    // Event tombol tambah baru
     document.getElementById('btn-inv-add')?.addEventListener('click', () => {
-      if (tab === 'barang') openModalBarang();
-      else if (tab === 'ruangan') openModalRuangan();
-      else openModalGedung();
+      if (tab === 'barang') openModalBarang(null);
+      else if (tab === 'ruangan') openModalRuangan(null);
+      else openModalGedung(null);
+    });
+
+    // Event Edit & Hapus
+    container.querySelectorAll('[data-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const type = btn.dataset.type;
+        const id = btn.dataset.edit;
+        if (type === 'barang') openModalBarang(state.barang.find(x => x.id === id));
+        else if (type === 'ruangan') openModalRuangan(state.ruangan.find(x => x.id === id));
+        else if (type === 'gedung') openModalGedung(state.gedung.find(x => x.id === id));
+      });
+    });
+
+    container.querySelectorAll('[data-delete]').forEach(btn => {
+      btn.addEventListener('click', () => handleDelete(btn.dataset.type, btn.dataset.delete, btn.dataset.label));
     });
 
     // Event filter & cari barang
@@ -207,20 +217,30 @@
         'bg-rose-50 text-rose-700';
 
       return `
-        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-start justify-between gap-3">
-          <div class="space-y-1 min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">${esc(b.kode_barang)}</span>
-              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${badgeKondisi}">${esc(b.kondisi)}</span>
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">${esc(b.kode_barang)}</span>
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${badgeKondisi}">${esc(b.kondisi)}</span>
+              </div>
+              <h3 class="text-sm font-bold text-slate-800 truncate">${esc(b.nama_barang)}</h3>
+              <p class="text-[11px] text-slate-500">
+                ${esc(b.ruangan?.nama_ruang || 'Belum ditempatkan')} • ${esc(b.sumber_dana || '-')} ${b.tahun_pengadaan ? '(' + b.tahun_pengadaan + ')' : ''}
+              </p>
             </div>
-            <h3 class="text-sm font-bold text-slate-800 truncate">${esc(b.nama_barang)}</h3>
-            <p class="text-[11px] text-slate-500">
-              ${esc(b.ruangan?.nama_ruang || 'Belum ditempatkan')} • ${esc(b.sumber_dana || '-')} ${b.tahun_pengadaan ? '(' + b.tahun_pengadaan + ')' : ''}
-            </p>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-bold text-teal-800">${b.jumlah} <span class="text-[11px] font-normal text-slate-500">${esc(b.satuan || 'Unit')}</span></p>
+              <p class="text-[10px] text-slate-400 mt-0.5">${formatRupiah(b.harga_perolehan)}</p>
+            </div>
           </div>
-          <div class="text-right shrink-0">
-            <p class="text-sm font-bold text-teal-800">${b.jumlah} <span class="text-[11px] font-normal text-slate-500">${esc(b.satuan || 'Unit')}</span></p>
-            <p class="text-[10px] text-slate-400 mt-0.5">${formatRupiah(b.harga_perolehan)}</p>
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button data-edit="${b.id}" data-type="barang" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1">
+              <i data-lucide="pencil" class="w-3 h-3"></i> Edit
+            </button>
+            <button data-delete="${b.id}" data-type="barang" data-label="${esc(b.nama_barang)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold flex items-center gap-1">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
+            </button>
           </div>
         </div>
       `;
@@ -232,14 +252,24 @@
       return `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-100">Belum ada data ruangan. Tambahkan gedung terlebih dahulu (opsional), lalu tambah ruangan.</div>`;
     }
     return state.ruangan.map(r => `
-      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
-        <div class="space-y-0.5 min-w-0">
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] font-bold bg-sky-50 text-sky-700 px-2 py-0.5 rounded-md">${esc(r.kode_ruang)}</span>
-            <span class="text-[10px] text-slate-400">Lantai ${r.lantai || 1}</span>
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="space-y-0.5 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-bold bg-sky-50 text-sky-700 px-2 py-0.5 rounded-md">${esc(r.kode_ruang)}</span>
+              <span class="text-[10px] text-slate-400">Lantai ${r.lantai || 1}</span>
+            </div>
+            <h3 class="text-sm font-bold text-slate-800 truncate">${esc(r.nama_ruang)}</h3>
+            <p class="text-[11px] text-slate-500">${esc(r.gedung?.nama_gedung || 'Tanpa Gedung')} • PJ: ${esc(r.pj_ruangan_nama || '-')}</p>
           </div>
-          <h3 class="text-sm font-bold text-slate-800 truncate">${esc(r.nama_ruang)}</h3>
-          <p class="text-[11px] text-slate-500">${esc(r.gedung?.nama_gedung || 'Tanpa Gedung')} • PJ: ${esc(r.pj_ruangan_nama || '-')}</p>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button data-edit="${r.id}" data-type="ruangan" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1">
+            <i data-lucide="pencil" class="w-3 h-3"></i> Edit
+          </button>
+          <button data-delete="${r.id}" data-type="ruangan" data-label="${esc(r.nama_ruang)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
+          </button>
         </div>
       </div>
     `).join('');
@@ -250,17 +280,58 @@
       return `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-100">Belum ada data gedung. Klik tombol <b>+ Tambah Gedung</b>.</div>`;
     }
     return state.gedung.map(g => `
-      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2">
         <div>
           <span class="text-[10px] font-bold bg-teal-50 text-teal-700 px-2 py-0.5 rounded-md">${esc(g.kode_gedung)}</span>
           <h3 class="text-sm font-bold text-slate-800 mt-1">${esc(g.nama_gedung)}</h3>
           <p class="text-[11px] text-slate-500">${g.jumlah_lantai || 1} Lantai ${g.keterangan ? '• ' + esc(g.keterangan) : ''}</p>
         </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button data-edit="${g.id}" data-type="gedung" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1">
+            <i data-lucide="pencil" class="w-3 h-3"></i> Edit
+          </button>
+          <button data-delete="${g.id}" data-type="gedung" data-label="${esc(g.nama_gedung)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
+          </button>
+        </div>
       </div>
     `).join('');
   }
 
-  // 3. MODAL HELPER
+  // 3. FUNGSI HAPUS DATA
+  async function handleDelete(type, id, label) {
+    const namaTipe = type === 'barang' ? 'barang' : type === 'ruangan' ? 'ruangan' : 'gedung';
+    if (!confirm(`Yakin ingin menghapus ${namaTipe} "${label}"? Data yang dihapus tidak dapat dikembalikan.`)) return;
+
+    const tableMap = {
+      barang: cfg.TABLES.BARANG,
+      ruangan: cfg.TABLES.RUANGAN,
+      gedung: cfg.TABLES.GEDUNG
+    };
+
+    try {
+      const { error } = await DB.client
+        .from(tableMap[type])
+        .delete()
+        .eq('id', id)
+        .eq('npsn', DB.npsn);
+
+      if (error) throw error;
+      showToast(`Data ${namaTipe} berhasil dihapus`);
+      loadInventaris();
+      loadDashboard();
+    } catch (err) {
+      console.error('Gagal menghapus:', err);
+      showToast(
+        type === 'barang'
+          ? 'Gagal menghapus barang (pastikan tidak sedang tercatat di riwayat peminjaman).'
+          : 'Gagal menghapus: ' + err.message,
+        'error'
+      );
+    }
+  }
+
+  // 4. MODAL HELPER
   function showModal(title, bodyHtml, onSubmit) {
     closeModal();
     const overlay = document.createElement('div');
@@ -311,167 +382,172 @@
     document.getElementById('eduaset-modal')?.remove();
   }
 
-  // Modal Tambah Gedung
-  function openModalGedung() {
+  // Modal Tambah / Edit Gedung
+  function openModalGedung(existing = null) {
+    const isEdit = Boolean(existing);
     const html = `
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Kode Gedung *</label>
-        <input name="kode_gedung" required placeholder="Contoh: GD-A" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
+        <input name="kode_gedung" required value="${esc(existing?.kode_gedung || '')}" placeholder="Contoh: GD-A" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Nama Gedung *</label>
-        <input name="nama_gedung" required placeholder="Contoh: Gedung Lab Multimedia" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        <input name="nama_gedung" required value="${esc(existing?.nama_gedung || '')}" placeholder="Contoh: Gedung Lab Multimedia" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Jumlah Lantai</label>
-        <input name="jumlah_lantai" type="number" min="1" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        <input name="jumlah_lantai" type="number" min="1" value="${existing?.jumlah_lantai || 1}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Keterangan</label>
-        <textarea name="keterangan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Opsional"></textarea>
+        <textarea name="keterangan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Opsional">${esc(existing?.keterangan || '')}</textarea>
       </div>
     `;
-    showModal('Tambah Gedung Baru', html, async (fd) => {
-      const { error } = await DB.client.from(cfg.TABLES.GEDUNG).insert([{
-        npsn: DB.npsn,
+    showModal(isEdit ? 'Edit Gedung' : 'Tambah Gedung Baru', html, async (fd) => {
+      const payload = {
         kode_gedung: fd.get('kode_gedung').trim().toUpperCase(),
         nama_gedung: fd.get('nama_gedung').trim(),
         jumlah_lantai: Number(fd.get('jumlah_lantai')) || 1,
         keterangan: fd.get('keterangan')?.trim() || null
-      }]);
+      };
+
+      const { error } = isEdit
+        ? await DB.client.from(cfg.TABLES.GEDUNG).update(payload).eq('id', existing.id).eq('npsn', DB.npsn)
+        : await DB.client.from(cfg.TABLES.GEDUNG).insert([{ ...payload, npsn: DB.npsn }]);
+
       if (error) throw error;
-      showToast('Gedung berhasil ditambahkan');
+      showToast(isEdit ? 'Gedung berhasil diperbarui' : 'Gedung berhasil ditambahkan');
       loadInventaris();
     });
   }
 
-  // Modal Tambah Ruangan
-  function openModalRuangan() {
+  // Modal Tambah / Edit Ruangan
+  function openModalRuangan(existing = null) {
+    const isEdit = Boolean(existing);
     const html = `
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Gedung</label>
         <select name="gedung_id" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
           <option value="">-- Tanpa Gedung --</option>
-          ${state.gedung.map(g => `<option value="${g.id}">${esc(g.nama_gedung)}</option>`).join('')}
+          ${state.gedung.map(g => `<option value="${g.id}" ${existing?.gedung_id === g.id ? 'selected' : ''}>${esc(g.nama_gedung)}</option>`).join('')}
         </select>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Kode Ruang *</label>
-          <input name="kode_ruang" required placeholder="R-LAB1" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
+          <input name="kode_ruang" required value="${esc(existing?.kode_ruang || '')}" placeholder="R-LAB1" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Lantai</label>
-          <input name="lantai" type="number" min="1" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          <input name="lantai" type="number" min="1" value="${existing?.lantai || 1}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
         </div>
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Nama Ruangan *</label>
-        <input name="nama_ruang" required placeholder="Contoh: Lab TKJ 1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        <input name="nama_ruang" required value="${esc(existing?.nama_ruang || '')}" placeholder="Contoh: Lab TKJ 1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Penanggung Jawab (PJ) Ruangan</label>
-        <input name="pj_ruangan_nama" placeholder="Nama guru / kepala lab" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        <input name="pj_ruangan_nama" value="${esc(existing?.pj_ruangan_nama || '')}" placeholder="Nama guru / kepala lab" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">NIP PJ Ruangan</label>
-        <input name="pj_ruangan_nip" placeholder="Opsional" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        <input name="pj_ruangan_nip" value="${esc(existing?.pj_ruangan_nip || '')}" placeholder="Opsional" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
       </div>
     `;
-    showModal('Tambah Ruangan Baru', html, async (fd) => {
-      const { error } = await DB.client.from(cfg.TABLES.RUANGAN).insert([{
-        npsn: DB.npsn,
+    showModal(isEdit ? 'Edit Ruangan' : 'Tambah Ruangan Baru', html, async (fd) => {
+      const payload = {
         gedung_id: fd.get('gedung_id') || null,
         kode_ruang: fd.get('kode_ruang').trim().toUpperCase(),
         nama_ruang: fd.get('nama_ruang').trim(),
         lantai: Number(fd.get('lantai')) || 1,
         pj_ruangan_nama: fd.get('pj_ruangan_nama')?.trim() || null,
         pj_ruangan_nip: fd.get('pj_ruangan_nip')?.trim() || null
-      }]);
+      };
+
+      const { error } = isEdit
+        ? await DB.client.from(cfg.TABLES.RUANGAN).update(payload).eq('id', existing.id).eq('npsn', DB.npsn)
+        : await DB.client.from(cfg.TABLES.RUANGAN).insert([{ ...payload, npsn: DB.npsn }]);
+
       if (error) throw error;
-      showToast('Ruangan berhasil ditambahkan');
+      showToast(isEdit ? 'Ruangan berhasil diperbarui' : 'Ruangan berhasil ditambahkan');
       loadInventaris();
       loadDashboard();
     });
   }
 
-  // Modal Tambah Barang
-  function openModalBarang() {
+  // Modal Tambah / Edit Barang
+  function openModalBarang(existing = null) {
+    const isEdit = Boolean(existing);
+    const kategoriOpts = ['Elektronik', 'Mebel', 'Alat Praktik', 'Kendaraan', 'Lainnya'];
+    const sumberOpts = ['BOSP Reguler', 'BOSP Kinerja', 'BOSDA', 'Komite', 'Hibah'];
+    const kondisiOpts = ['Baik', 'Rusak Ringan', 'Rusak Berat'];
+
     const html = `
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Kode Barang *</label>
-          <input name="kode_barang" required placeholder="ELK-2026-001" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
+          <input name="kode_barang" required value="${esc(existing?.kode_barang || '')}" placeholder="ELK-2026-001" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Kategori *</label>
           <select name="kategori" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
-            <option>Elektronik</option>
-            <option>Mebel</option>
-            <option>Alat Praktik</option>
-            <option>Kendaraan</option>
-            <option>Lainnya</option>
+            ${kategoriOpts.map(k => `<option ${existing?.kategori === k ? 'selected' : ''}>${k}</option>`).join('')}
           </select>
         </div>
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Nama Barang *</label>
-        <input name="nama_barang" required placeholder="Contoh: Proyektor Epson EB-E500" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        <input name="nama_barang" required value="${esc(existing?.nama_barang || '')}" placeholder="Contoh: Proyektor Epson EB-E500" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
       </div>
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Merk / Tipe</label>
-          <input name="merk_tipe" placeholder="Epson" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          <input name="merk_tipe" value="${esc(existing?.merk_tipe || '')}" placeholder="Epson" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Ruangan</label>
           <select name="ruangan_id" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
             <option value="">-- Pilih Ruang --</option>
-            ${state.ruangan.map(r => `<option value="${r.id}">${esc(r.nama_ruang)}</option>`).join('')}
+            ${state.ruangan.map(r => `<option value="${r.id}" ${existing?.ruangan_id === r.id ? 'selected' : ''}>${esc(r.nama_ruang)}</option>`).join('')}
           </select>
         </div>
       </div>
       <div class="grid grid-cols-3 gap-2">
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Jumlah *</label>
-          <input name="jumlah" type="number" min="1" value="1" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          <input name="jumlah" type="number" min="1" value="${existing?.jumlah || 1}" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Satuan</label>
-          <input name="satuan" value="Unit" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          <input name="satuan" value="${esc(existing?.satuan || 'Unit')}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Tahun</label>
-          <input name="tahun_pengadaan" type="number" value="2026" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          <input name="tahun_pengadaan" type="number" value="${existing?.tahun_pengadaan || 2026}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Sumber Dana</label>
           <select name="sumber_dana" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
-            <option>BOSP Reguler</option>
-            <option>BOSP Kinerja</option>
-            <option>BOSDA</option>
-            <option>Komite</option>
-            <option>Hibah</option>
+            ${sumberOpts.map(s => `<option ${existing?.sumber_dana === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Harga Satuan (Rp)</label>
-          <input name="harga_perolehan" type="number" min="0" value="0" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          <input name="harga_perolehan" type="number" min="0" value="${existing?.harga_perolehan || 0}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
         </div>
       </div>
       <div>
         <label class="block font-semibold text-slate-700 mb-1">Kondisi</label>
         <select name="kondisi" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
-          <option>Baik</option>
-          <option>Rusak Ringan</option>
-          <option>Rusak Berat</option>
+          ${kondisiOpts.map(k => `<option ${existing?.kondisi === k ? 'selected' : ''}>${k}</option>`).join('')}
         </select>
       </div>
     `;
-    showModal('Tambah Barang Inventaris', html, async (fd) => {
-      await DB.saveBarang({
+    showModal(isEdit ? 'Edit Barang Inventaris' : 'Tambah Barang Inventaris', html, async (fd) => {
+      const payload = {
         kode_barang: fd.get('kode_barang').trim().toUpperCase(),
         kategori: fd.get('kategori'),
         nama_barang: fd.get('nama_barang').trim(),
@@ -482,15 +558,25 @@
         tahun_pengadaan: Number(fd.get('tahun_pengadaan')) || 2026,
         sumber_dana: fd.get('sumber_dana'),
         harga_perolehan: Number(fd.get('harga_perolehan')) || 0,
-        kondisi: fd.get('kondisi')
-      });
-      showToast('Barang berhasil disimpan');
+        kondisi: fd.get('kondisi'),
+        updated_at: new Date().toISOString()
+      };
+
+      if (isEdit) {
+        const { error } = await DB.client.from(cfg.TABLES.BARANG).update(payload).eq('id', existing.id).eq('npsn', DB.npsn);
+        if (error) throw error;
+        showToast('Barang berhasil diperbarui');
+      } else {
+        await DB.saveBarang(payload);
+        showToast('Barang berhasil disimpan');
+      }
+
       loadInventaris();
       loadDashboard();
     });
   }
 
-  // INISIALISASI SAAT HALAMAN SIAP
+  // INISIALISASI
   document.addEventListener('DOMContentLoaded', () => {
     lucide.createIcons();
     const badgeNpsn = document.getElementById('badge-npsn');
@@ -503,30 +589,3 @@
     loadDashboard();
   });
 })();
-async function handleCetakLabelBosp() {
-  const barang = await window.EduAsetDB.getBarang();
-  // Contoh: filter hanya barang dari sumber dana yang mengandung kata "BOSP"
-  const barangBosp = barang.filter(b => (b.sumber_dana || '').toUpperCase().includes('BOSP'));
-  window.EduAsetPrintLabel.cetak(barangBosp, 'SMKN 1 WAKATOBI');
-}
-// Contoh cetak KIR untuk 1 ruangan
-async function handleCetakKIR(ruanganObj) {
-  const [barang, pengaturan] = await Promise.all([
-    window.EduAsetDB.getBarang({ ruanganId: ruanganObj.id }),
-    window.EduAsetDB.getPengaturan()
-  ]);
-  window.EduAsetPrintDokumen.cetakKIR(ruanganObj, barang, pengaturan || {});
-}
-
-// Contoh cek & cetak Surat Keterangan Bebas Aset
-async function handleCetakBebasAset(nama, nip, jabatan, keperluan) {
-  const [tanggungan, pengaturan] = await Promise.all([
-    window.EduAsetDB.checkBebasAset(nip),
-    window.EduAsetDB.getPengaturan()
-  ]);
-  window.EduAsetPrintDokumen.cetakBebasAset(
-    { nama, nip, jabatan, keperluan },
-    tanggungan,
-    pengaturan || {}
-  );
-}
