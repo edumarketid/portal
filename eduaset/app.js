@@ -508,6 +508,7 @@
   }
 
   // Modal Tambah / Edit Barang
+  // Modal Tambah / Edit Barang (lengkap dengan Upload Foto)
   function openModalBarang(existing = null) {
     const isEdit = Boolean(existing);
     const kategoriOpts = ['Elektronik', 'Mebel', 'Alat Praktik', 'Kendaraan', 'Lainnya'];
@@ -576,10 +577,30 @@
           ${kondisiOpts.map(k => `<option ${existing?.kondisi === k ? 'selected' : ''}>${k}</option>`).join('')}
         </select>
       </div>
+      <div class="bg-slate-50 p-3 rounded-xl space-y-2 border border-slate-200/70">
+        <label class="block font-semibold text-slate-700">Foto Barang (Opsional)</label>
+        <div class="flex items-center gap-3">
+          <img id="preview-foto-barang"
+            src="${esc(existing?.foto_url || '')}"
+            class="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-white ${existing?.foto_url ? '' : 'hidden'}"
+            alt="Preview Foto" />
+          <input id="input-foto-barang" type="file" name="file_foto_barang" accept="image/*" capture="environment"
+            class="flex-1 text-[10px] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-teal-700 file:text-white file:font-semibold" />
+        </div>
+      </div>
     `;
+
     showModal(isEdit ? 'Edit Barang Inventaris' : 'Tambah Barang Inventaris', html, async (fd) => {
+      const kodeBarang = fd.get('kode_barang').trim().toUpperCase();
+      let fotoUrl = existing?.foto_url || null;
+
+      const fileFoto = fd.get('file_foto_barang');
+      if (fileFoto && fileFoto.size > 0) {
+        fotoUrl = await uploadFotoBarang(fileFoto, kodeBarang);
+      }
+
       const payload = {
-        kode_barang: fd.get('kode_barang').trim().toUpperCase(),
+        kode_barang: kodeBarang,
         kategori: fd.get('kategori'),
         nama_barang: fd.get('nama_barang').trim(),
         merk_tipe: fd.get('merk_tipe')?.trim() || null,
@@ -590,6 +611,7 @@
         sumber_dana: fd.get('sumber_dana'),
         harga_perolehan: Number(fd.get('harga_perolehan')) || 0,
         kondisi: fd.get('kondisi'),
+        foto_url: fotoUrl,
         updated_at: new Date().toISOString()
       };
 
@@ -605,6 +627,19 @@
       loadInventaris();
       loadDashboard();
     });
+
+    // Live preview saat user memilih/memotret foto
+    const inputFoto = document.getElementById('input-foto-barang');
+    const previewImg = document.getElementById('preview-foto-barang');
+    if (inputFoto && previewImg) {
+      inputFoto.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+          previewImg.src = URL.createObjectURL(file);
+          previewImg.classList.remove('hidden');
+        }
+      });
+    }
   }
 
   // INISIALISASI
