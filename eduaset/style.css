@@ -126,3 +126,131 @@ body {
     color: #000;
   }
 }
+/* =========================================================================
+   CSS CETAK STIKER LABEL INVENTARIS QR CODE (BOSP)
+   ========================================================================= */
+.label-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3mm;
+  width: 100%;
+}
+
+.label-card {
+  border: 1px dashed #64748b; /* Garis panduan gunting */
+  border-radius: 3px;
+  padding: 2mm;
+  background: #ffffff;
+  color: #000000;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 33mm;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.label-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1.5px solid #0f766e;
+  padding-bottom: 1mm;
+  margin-bottom: 1.2mm;
+  gap: 2mm;
+}
+
+.label-school {
+  font-size: 7.5pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 1.1;
+  color: #0f172a;
+}
+
+.label-sumber {
+  font-size: 6pt;
+  font-weight: 800;
+  background: #0f766e !important;
+  color: #ffffff !important;
+  padding: 0.7mm 1.5mm;
+  border-radius: 2px;
+  white-space: nowrap;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.label-body {
+  display: flex;
+  align-items: center;
+  gap: 2.2mm;
+  flex: 1;
+}
+
+.label-qr {
+  width: 18mm;
+  height: 18mm;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.5px solid #cbd5e1;
+  padding: 0.5mm;
+  background: #fff;
+}
+
+.label-qr img,
+.label-qr canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.label-info {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.label-code {
+  font-size: 8.5pt;
+  font-weight: 800;
+  font-family: 'Courier New', monospace;
+  color: #000000;
+  margin-bottom: 0.8mm;
+}
+
+.label-name {
+  font-size: 7pt;
+  font-weight: 700;
+  color: #1e293b;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-bottom: 0.8mm;
+}
+
+.label-meta {
+  font-size: 6pt;
+  color: #475569;
+}
+
+.label-footer {
+  margin-top: 1mm;
+  padding-top: 0.6mm;
+  border-top: 0.5px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  font-size: 5.5pt;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
