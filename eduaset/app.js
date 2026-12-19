@@ -500,3 +500,24 @@ async function handleCetakLabelBosp() {
   const barangBosp = barang.filter(b => (b.sumber_dana || '').toUpperCase().includes('BOSP'));
   window.EduAsetPrintLabel.cetak(barangBosp, 'SMKN 1 WAKATOBI');
 }
+// Contoh cetak KIR untuk 1 ruangan
+async function handleCetakKIR(ruanganObj) {
+  const [barang, pengaturan] = await Promise.all([
+    window.EduAsetDB.getBarang({ ruanganId: ruanganObj.id }),
+    window.EduAsetDB.getPengaturan()
+  ]);
+  window.EduAsetPrintDokumen.cetakKIR(ruanganObj, barang, pengaturan || {});
+}
+
+// Contoh cek & cetak Surat Keterangan Bebas Aset
+async function handleCetakBebasAset(nama, nip, jabatan, keperluan) {
+  const [tanggungan, pengaturan] = await Promise.all([
+    window.EduAsetDB.checkBebasAset(nip),
+    window.EduAsetDB.getPengaturan()
+  ]);
+  window.EduAsetPrintDokumen.cetakBebasAset(
+    { nama, nip, jabatan, keperluan },
+    tanggungan,
+    pengaturan || {}
+  );
+}
