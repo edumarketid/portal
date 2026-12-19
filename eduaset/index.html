@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EduAset - Manajemen Sarpras & Inventaris Sekolah</title>
+  <meta name="theme-color" content="#0f766e" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Supabase JS Client v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <div class="app-shell">
+    <!-- Header Atas -->
+    <header class="bg-teal-700 text-white px-4 pt-5 pb-12 rounded-b-3xl shadow-sm no-print">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-xs text-teal-100 font-medium tracking-wide">SISTEM SARPRAS & INVENTARIS</p>
+          <h1 class="text-xl font-bold tracking-tight flex items-center gap-2">
+            EduAset
+            <span id="badge-npsn" class="text-[10px] font-semibold bg-teal-600/80 px-2 py-0.5 rounded-full">
+              NPSN: -
+            </span>
+          </h1>
+        </div>
+        <button id="btn-settings" class="p-2 rounded-xl bg-teal-600/60 hover:bg-teal-600 transition" title="Pengaturan Sekolah">
+          <i data-lucide="settings" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Konten Utama -->
+    <main class="px-4 -mt-7 space-y-4 no-print">
+
+      <!-- VIEW: DASHBOARD -->
+      <section id="view-dashboard" class="space-y-4">
+        <!-- Kartu Ringkasan Utama -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="bg-teal-50 rounded-xl p-3">
+              <p class="text-[11px] text-teal-700 font-semibold">Total Unit Aset</p>
+              <p id="stat-total-unit" class="text-2xl font-bold text-teal-900 mt-0.5">0</p>
+            </div>
+            <div class="bg-sky-50 rounded-xl p-3">
+              <p class="text-[11px] text-sky-700 font-semibold">Total Ruangan</p>
+              <p id="stat-total-ruangan" class="text-2xl font-bold text-sky-900 mt-0.5">0</p>
+            </div>
+            <div class="bg-amber-50 rounded-xl p-3">
+              <p class="text-[11px] text-amber-700 font-semibold">Sedang Dipinjam</p>
+              <p id="stat-dipinjam" class="text-2xl font-bold text-amber-900 mt-0.5">0</p>
+            </div>
+            <div class="bg-rose-50 rounded-xl p-3">
+              <p class="text-[11px] text-rose-700 font-semibold">Kondisi Rusak</p>
+              <p id="stat-rusak" class="text-2xl font-bold text-rose-900 mt-0.5">0</p>
+            </div>
+          </div>
+          <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-slate-500">Estimasi Nilai Aset</span>
+            <span id="stat-nilai" class="font-bold text-slate-800">Rp 0</span>
+          </div>
+        </div>
+
+        <!-- Menu Cepat -->
+        <div>
+          <h2 class="text-sm font-bold text-slate-800 mb-2.5">Menu Cepat</h2>
+          <div class="grid grid-cols-4 gap-2.5 text-center">
+            <button data-nav="inventaris" class="bg-white rounded-2xl p-3 border border-slate-100 shadow-sm flex flex-col items-center gap-1.5">
+              <span class="p-2 rounded-xl bg-teal-50 text-teal-700"><i data-lucide="package-plus" class="w-5 h-5"></i></span>
+              <span class="text-[11px] font-medium text-slate-700">Input Aset</span>
+            </button>
+            <button data-nav="peminjaman" class="bg-white rounded-2xl p-3 border border-slate-100 shadow-sm flex flex-col items-center gap-1.5">
+              <span class="p-2 rounded-xl bg-amber-50 text-amber-700"><i data-lucide="clipboard-list" class="w-5 h-5"></i></span>
+              <span class="text-[11px] font-medium text-slate-700">Pinjam</span>
+            </button>
+            <button data-nav="cetak" class="bg-white rounded-2xl p-3 border border-slate-100 shadow-sm flex flex-col items-center gap-1.5">
+              <span class="p-2 rounded-xl bg-sky-50 text-sky-700"><i data-lucide="qr-code" class="w-5 h-5"></i></span>
+              <span class="text-[11px] font-medium text-slate-700">Label BOSP</span>
+            </button>
+            <button data-nav="cetak" class="bg-white rounded-2xl p-3 border border-slate-100 shadow-sm flex flex-col items-center gap-1.5">
+              <span class="p-2 rounded-xl bg-emerald-50 text-emerald-700"><i data-lucide="file-check-2" class="w-5 h-5"></i></span>
+              <span class="text-[11px] font-medium text-slate-700">Bebas Aset</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: INVENTARIS (Placeholder awal) -->
+      <section id="view-inventaris" class="hidden space-y-3">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+          <h2 class="text-base font-bold text-slate-800">Inventaris & Ruangan</h2>
+          <p class="text-xs text-slate-500 mt-1">Kelola daftar gedung, ruangan, dan seluruh aset sekolah per sumber dana.</p>
+        </div>
+      </section>
+
+      <!-- VIEW: SCAN QR (Placeholder awal) -->
+      <section id="view-scan" class="hidden space-y-3">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+          <div class="w-full h-56 bg-slate-900 rounded-xl flex items-center justify-center text-slate-400 text-xs">
+            Area Kamera Scanner QR Label Barang
+          </div>
+          <p class="text-xs text-slate-500 mt-3">Arahkan kamera ke stiker QR Code pada barang untuk melihat detail, meminjamkan, atau lapor rusak.</p>
+        </div>
+      </section>
+
+      <!-- VIEW: PEMINJAMAN (Placeholder awal) -->
+      <section id="view-peminjaman" class="hidden space-y-3">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+          <h2 class="text-base font-bold text-slate-800">Sirkulasi & Peminjaman</h2>
+          <p class="text-xs text-slate-500 mt-1">Catat peminjaman, pengembalian, foto dokumentasi, dan cetak Berita Acara.</p>
+        </div>
+      </section>
+
+      <!-- VIEW: CETAK DOKUMEN (Placeholder awal) -->
+      <section id="view-cetak" class="hidden space-y-3">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2.5">
+          <h2 class="text-base font-bold text-slate-800">Pusat Cetak Dokumen</h2>
+          <p class="text-xs text-slate-500">Pilih dokumen yang ingin dicetak (format F4 / stiker label):</p>
+          <div class="grid grid-cols-1 gap-2 pt-1">
+            <button class="w-full text-left p-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium flex items-center justify-between">
+              <span>Kartu Inventaris Ruangan (KIR)</span>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </button>
+            <button class="w-full text-left p-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium flex items-center justify-between">
+              <span>Stiker Label Barang QR Code (BOSP)</span>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </button>
+            <button class="w-full text-left p-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium flex items-center justify-between">
+              <span>Berita Acara Peminjaman Barang</span>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </button>
+            <button class="w-full text-left p-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium flex items-center justify-between">
+              <span>Surat Keterangan Bebas Aset (Pensiun/Mutasi)</span>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav no-print">
+      <button class="nav-item active" data-nav="dashboard">
+        <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+        <span>Beranda</span>
+      </button>
+      <button class="nav-item" data-nav="inventaris">
+        <i data-lucide="boxes" class="w-5 h-5"></i>
+        <span>Aset</span>
+      </button>
+      <button class="nav-item" data-nav="scan" aria-label="Scan QR">
+        <span class="nav-scan-btn">
+          <i data-lucide="scan-line" class="w-6 h-6"></i>
+        </span>
+      </button>
+      <button class="nav-item" data-nav="peminjaman">
+        <i data-lucide="handshake" class="w-5 h-5"></i>
+        <span>Pinjam</span>
+      </button>
+      <button class="nav-item" data-nav="cetak">
+        <i data-lucide="printer" class="w-5 h-5"></i>
+        <span>Cetak</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Area Khusus Cetak (KIR, Berita Acara, Label BOSP, Bebas Aset) -->
+  <div id="print-area"></div>
+
+  <!-- Scripts -->
+  <script src="./config.js"></script>
+  <script src="./db.js"></script>
+  <script>
+    // Inisialisasi ikon & navigasi dasar sementara sebelum app.js dipisah
+    lucide.createIcons();
+    document.getElementById('badge-npsn').textContent = 'NPSN: ' + window.EduAsetDB.npsn;
+
+    function switchView(target) {
+      document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
+      const activeSec = document.getElementById('view-' + target);
+      if (activeSec) activeSec.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.nav === target);
+      });
+    }
+
+    document.querySelectorAll('[data-nav]').forEach(el => {
+      el.addEventListener('click', () => switchView(el.dataset.nav));
+    });
+  </script>
+</body>
+</html>
