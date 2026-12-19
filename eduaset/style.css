@@ -254,3 +254,138 @@ body {
     print-color-adjust: exact !important;
   }
 }
+/* =========================================================================
+   CSS CETAK DOKUMEN RESMI F4 (KIR & SURAT KETERANGAN BEBAS ASET)
+   ========================================================================= */
+.doc-f4 {
+  width: 100%;
+  font-family: 'Times New Roman', Times, serif;
+  color: #000000;
+  background: #ffffff;
+  font-size: 11pt;
+  line-height: 1.4;
+}
+
+.doc-kop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 3px double #000000;
+  padding-bottom: 6px;
+  margin-bottom: 14px;
+  gap: 10px;
+}
+
+.doc-kop-logo {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.doc-kop-text {
+  flex: 1;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.doc-kop-text .instansi {
+  font-size: 12pt;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.doc-kop-text .sekolah {
+  font-size: 15pt;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.doc-kop-text .alamat {
+  font-size: 9pt;
+  font-style: italic;
+}
+
+.doc-title {
+  text-align: center;
+  margin: 12px 0 14px;
+}
+
+.doc-title h2 {
+  font-size: 13pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  text-decoration: underline;
+  margin: 0;
+}
+
+.doc-title .nomor {
+  font-size: 10.5pt;
+  margin-top: 2px;
+}
+
+.doc-meta-table {
+  width: 100%;
+  margin-bottom: 10px;
+  border-collapse: collapse;
+  font-size: 10.5pt;
+}
+
+.doc-meta-table td {
+  padding: 2px 4px;
+  vertical-align: top;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+  margin-top: 8px;
+}
+
+.doc-table th,
+.doc-table td {
+  border: 1px solid #000000;
+  padding: 5px 6px;
+  vertical-align: middle;
+}
+
+.doc-table th {
+  background: #f1f5f9 !important;
+  text-align: center;
+  font-weight: bold;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.doc-ttd-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 28px;
+  font-size: 10.5pt;
+  page-break-inside: avoid;
+}
+
+.doc-ttd-box {
+  text-align: center;
+}
+
+.doc-ttd-space {
+  height: 62px;
+}
+
+.doc-ttd-nama {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.doc-status-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border: 1.5px solid #000;
+  font-weight: bold;
+  text-transform: uppercase;
+  font-size: 10pt;
+  margin: 8px 0;
+}
