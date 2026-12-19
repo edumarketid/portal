@@ -1,0 +1,496 @@
+// app.js - Logika Utama PWA EduAset (Dashboard & CRUD Inventaris)
+(function () {
+  const DB = window.EduAsetDB;
+  const cfg = window.EDUASET_CONFIG;
+
+  const state = {
+    activeView: 'dashboard',
+    activeInvTab: 'barang', // 'barang' | 'ruangan' | 'gedung'
+    gedung: [],
+    ruangan: [],
+    barang: [],
+    searchQuery: '',
+    filterRuanganId: ''
+  };
+
+  // Helper format Rupiah
+  function formatRupiah(num) {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0
+    }).format(Number(num) || 0);
+  }
+
+  // Helper escape HTML agar aman dari karakter khusus
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Navigasi antar halaman utama
+  function switchView(target) {
+    state.activeView = target;
+    document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
+    const activeSec = document.getElementById('view-' + target);
+    if (activeSec) activeSec.classList.remove('hidden');
+
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.nav === target);
+    });
+
+    if (target === 'dashboard') {
+      loadDashboard();
+    } else if (target === 'inventaris') {
+      loadInventaris();
+    }
+  }
+
+  // Notifikasi singkat (toast)
+  function showToast(msg, type = 'success') {
+    let toast = document.getElementById('eduaset-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'eduaset-toast';
+      toast.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg transition-all duration-200 max-w-[90vw] text-center';
+      document.body.appendChild(toast);
+    }
+    toast.className = `fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg max-w-[90vw] text-center ${
+      type === 'error' ? 'bg-rose-600 text-white' : 'bg-teal-800 text-white'
+    }`;
+    toast.textContent = msg;
+    toast.style.display = 'block';
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => { toast.style.display = 'none'; }, 3000);
+  }
+
+  // 1. LOAD DASHBOARD
+  async function loadDashboard() {
+    try {
+      const stats = await DB.getDashboardStats();
+      document.getElementById('stat-total-unit').textContent = stats.totalUnit.toLocaleString('id-ID');
+      document.getElementById('stat-total-ruangan').textContent = stats.totalRuangan.toLocaleString('id-ID');
+      document.getElementById('stat-dipinjam').textContent = stats.sedangDipinjam.toLocaleString('id-ID');
+      document.getElementById('stat-rusak').textContent = stats.totalRusak.toLocaleString('id-ID');
+      document.getElementById('stat-nilai').textContent = formatRupiah(stats.totalNilai);
+    } catch (err) {
+      console.error('Gagal memuat dashboard:', err);
+      showToast('Gagal memuat ringkasan data dari Supabase.', 'error');
+    }
+  }
+
+  // 2. LOAD & RENDER INVENTARIS (GEDUNG, RUANGAN, BARANG)
+  async function loadInventaris() {
+    const container = document.getElementById('view-inventaris');
+    if (!container) return;
+
+    try {
+      const [gedung, ruangan, barang] = await Promise.all([
+        DB.getGedung(),
+        DB.getRuangan(),
+        DB.getBarang({
+          ruanganId: state.filterRuanganId || null,
+          search: state.searchQuery
+        })
+      ]);
+      state.gedung = gedung;
+      state.ruangan = ruangan;
+      state.barang = barang;
+      renderInventarisUI();
+    } catch (err) {
+      console.error('Gagal memuat inventaris:', err);
+      showToast('Gagal mengambil data inventaris: ' + err.message, 'error');
+    }
+  }
+
+  function renderInventarisUI() {
+    const container = document.getElementById('view-inventaris');
+    const tab = state.activeInvTab;
+
+    container.innerHTML = `
+      <!-- Header & Tab Switcher -->
+      <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-100 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-slate-800">Inventaris & Ruangan</h2>
+          <button id="btn-inv-add" class="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            Tambah ${tab === 'barang' ? 'Barang' : tab === 'ruangan' ? 'Ruangan' : 'Gedung'}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+          <button data-inv-tab="barang" class="py-2 rounded-lg transition ${tab === 'barang' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500'}">
+            Barang (${state.barang.length})
+          </button>
+          <button data-inv-tab="ruangan" class="py-2 rounded-lg transition ${tab === 'ruangan' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500'}">
+            Ruangan (${state.ruangan.length})
+          </button>
+          <button data-inv-tab="gedung" class="py-2 rounded-lg transition ${tab === 'gedung' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500'}">
+            Gedung (${state.gedung.length})
+          </button>
+        </div>
+
+        ${tab === 'barang' ? `
+          <div class="flex gap-2">
+            <input id="inv-search" type="text" value="${esc(state.searchQuery)}" placeholder="Cari nama / kode barang..."
+              class="flex-1 text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600" />
+            <select id="inv-filter-ruang" class="text-xs px-2.5 py-2 rounded-xl border border-slate-200 bg-white max-w-[135px]">
+              <option value="">Semua Ruang</option>
+              ${state.ruangan.map(r => `<option value="${r.id}" ${state.filterRuanganId === r.id ? 'selected' : ''}>${esc(r.nama_ruang)}</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- List Konten -->
+      <div id="inv-list" class="space-y-2.5 pb-4">
+        ${tab === 'barang' ? renderBarangList() : tab === 'ruangan' ? renderRuanganList() : renderGedungList()}
+      </div>
+    `;
+
+    lucide.createIcons();
+
+    // Event tab
+    container.querySelectorAll('[data-inv-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeInvTab = btn.dataset.invTab;
+        renderInventarisUI();
+      });
+    });
+
+    // Event tombol tambah
+    document.getElementById('btn-inv-add')?.addEventListener('click', () => {
+      if (tab === 'barang') openModalBarang();
+      else if (tab === 'ruangan') openModalRuangan();
+      else openModalGedung();
+    });
+
+    // Event filter & cari barang
+    const searchEl = document.getElementById('inv-search');
+    if (searchEl) {
+      let debounce;
+      searchEl.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        clearTimeout(debounce);
+        debounce = setTimeout(() => loadInventaris(), 350);
+      });
+    }
+    const filterRuangEl = document.getElementById('inv-filter-ruang');
+    if (filterRuangEl) {
+      filterRuangEl.addEventListener('change', (e) => {
+        state.filterRuanganId = e.target.value;
+        loadInventaris();
+      });
+    }
+  }
+
+  function renderBarangList() {
+    if (!state.barang.length) {
+      return `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-100">Belum ada data barang. Klik tombol <b>+ Tambah Barang</b> untuk mulai mencatat.</div>`;
+    }
+    return state.barang.map(b => {
+      const badgeKondisi =
+        b.kondisi === 'Baik' ? 'bg-emerald-50 text-emerald-700' :
+        b.kondisi === 'Rusak Ringan' ? 'bg-amber-50 text-amber-700' :
+        'bg-rose-50 text-rose-700';
+
+      return `
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-start justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">${esc(b.kode_barang)}</span>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${badgeKondisi}">${esc(b.kondisi)}</span>
+            </div>
+            <h3 class="text-sm font-bold text-slate-800 truncate">${esc(b.nama_barang)}</h3>
+            <p class="text-[11px] text-slate-500">
+              ${esc(b.ruangan?.nama_ruang || 'Belum ditempatkan')} • ${esc(b.sumber_dana || '-')} ${b.tahun_pengadaan ? '(' + b.tahun_pengadaan + ')' : ''}
+            </p>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-sm font-bold text-teal-800">${b.jumlah} <span class="text-[11px] font-normal text-slate-500">${esc(b.satuan || 'Unit')}</span></p>
+            <p class="text-[10px] text-slate-400 mt-0.5">${formatRupiah(b.harga_perolehan)}</p>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderRuanganList() {
+    if (!state.ruangan.length) {
+      return `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-100">Belum ada data ruangan. Tambahkan gedung terlebih dahulu (opsional), lalu tambah ruangan.</div>`;
+    }
+    return state.ruangan.map(r => `
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+        <div class="space-y-0.5 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-bold bg-sky-50 text-sky-700 px-2 py-0.5 rounded-md">${esc(r.kode_ruang)}</span>
+            <span class="text-[10px] text-slate-400">Lantai ${r.lantai || 1}</span>
+          </div>
+          <h3 class="text-sm font-bold text-slate-800 truncate">${esc(r.nama_ruang)}</h3>
+          <p class="text-[11px] text-slate-500">${esc(r.gedung?.nama_gedung || 'Tanpa Gedung')} • PJ: ${esc(r.pj_ruangan_nama || '-')}</p>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderGedungList() {
+    if (!state.gedung.length) {
+      return `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-100">Belum ada data gedung. Klik tombol <b>+ Tambah Gedung</b>.</div>`;
+    }
+    return state.gedung.map(g => `
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+        <div>
+          <span class="text-[10px] font-bold bg-teal-50 text-teal-700 px-2 py-0.5 rounded-md">${esc(g.kode_gedung)}</span>
+          <h3 class="text-sm font-bold text-slate-800 mt-1">${esc(g.nama_gedung)}</h3>
+          <p class="text-[11px] text-slate-500">${g.jumlah_lantai || 1} Lantai ${g.keterangan ? '• ' + esc(g.keterangan) : ''}</p>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // 3. MODAL HELPER
+  function showModal(title, bodyHtml, onSubmit) {
+    closeModal();
+    const overlay = document.createElement('div');
+    overlay.id = 'eduaset-modal';
+    overlay.className = 'fixed inset-0 bg-slate-900/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4';
+    overlay.innerHTML = `
+      <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[90vh] flex flex-col">
+        <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-800">${esc(title)}</h3>
+          <button id="modal-close-btn" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <form id="modal-form" class="p-5 space-y-3 overflow-y-auto text-xs">
+          ${bodyHtml}
+          <div class="pt-2 flex gap-2">
+            <button type="button" id="modal-cancel-btn" class="flex-1 py-2.5 rounded-xl border border-slate-200 font-semibold text-slate-600">Batal</button>
+            <button type="submit" id="modal-save-btn" class="flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-semibold hover:bg-teal-800">Simpan</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    lucide.createIcons();
+
+    document.getElementById('modal-close-btn').onclick = closeModal;
+    document.getElementById('modal-cancel-btn').onclick = closeModal;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+
+    document.getElementById('modal-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('modal-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      try {
+        await onSubmit(new FormData(e.target));
+        closeModal();
+      } catch (err) {
+        console.error(err);
+        showToast('Gagal menyimpan: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Simpan';
+      }
+    });
+  }
+
+  function closeModal() {
+    document.getElementById('eduaset-modal')?.remove();
+  }
+
+  // Modal Tambah Gedung
+  function openModalGedung() {
+    const html = `
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Kode Gedung *</label>
+        <input name="kode_gedung" required placeholder="Contoh: GD-A" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Nama Gedung *</label>
+        <input name="nama_gedung" required placeholder="Contoh: Gedung Lab Multimedia" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Jumlah Lantai</label>
+        <input name="jumlah_lantai" type="number" min="1" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Keterangan</label>
+        <textarea name="keterangan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Opsional"></textarea>
+      </div>
+    `;
+    showModal('Tambah Gedung Baru', html, async (fd) => {
+      const { error } = await DB.client.from(cfg.TABLES.GEDUNG).insert([{
+        npsn: DB.npsn,
+        kode_gedung: fd.get('kode_gedung').trim().toUpperCase(),
+        nama_gedung: fd.get('nama_gedung').trim(),
+        jumlah_lantai: Number(fd.get('jumlah_lantai')) || 1,
+        keterangan: fd.get('keterangan')?.trim() || null
+      }]);
+      if (error) throw error;
+      showToast('Gedung berhasil ditambahkan');
+      loadInventaris();
+    });
+  }
+
+  // Modal Tambah Ruangan
+  function openModalRuangan() {
+    const html = `
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Gedung</label>
+        <select name="gedung_id" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+          <option value="">-- Tanpa Gedung --</option>
+          ${state.gedung.map(g => `<option value="${g.id}">${esc(g.nama_gedung)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Kode Ruang *</label>
+          <input name="kode_ruang" required placeholder="R-LAB1" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Lantai</label>
+          <input name="lantai" type="number" min="1" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Nama Ruangan *</label>
+        <input name="nama_ruang" required placeholder="Contoh: Lab TKJ 1" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Penanggung Jawab (PJ) Ruangan</label>
+        <input name="pj_ruangan_nama" placeholder="Nama guru / kepala lab" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">NIP PJ Ruangan</label>
+        <input name="pj_ruangan_nip" placeholder="Opsional" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+      </div>
+    `;
+    showModal('Tambah Ruangan Baru', html, async (fd) => {
+      const { error } = await DB.client.from(cfg.TABLES.RUANGAN).insert([{
+        npsn: DB.npsn,
+        gedung_id: fd.get('gedung_id') || null,
+        kode_ruang: fd.get('kode_ruang').trim().toUpperCase(),
+        nama_ruang: fd.get('nama_ruang').trim(),
+        lantai: Number(fd.get('lantai')) || 1,
+        pj_ruangan_nama: fd.get('pj_ruangan_nama')?.trim() || null,
+        pj_ruangan_nip: fd.get('pj_ruangan_nip')?.trim() || null
+      }]);
+      if (error) throw error;
+      showToast('Ruangan berhasil ditambahkan');
+      loadInventaris();
+      loadDashboard();
+    });
+  }
+
+  // Modal Tambah Barang
+  function openModalBarang() {
+    const html = `
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Kode Barang *</label>
+          <input name="kode_barang" required placeholder="ELK-2026-001" class="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Kategori *</label>
+          <select name="kategori" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+            <option>Elektronik</option>
+            <option>Mebel</option>
+            <option>Alat Praktik</option>
+            <option>Kendaraan</option>
+            <option>Lainnya</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Nama Barang *</label>
+        <input name="nama_barang" required placeholder="Contoh: Proyektor Epson EB-E500" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Merk / Tipe</label>
+          <input name="merk_tipe" placeholder="Epson" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Ruangan</label>
+          <select name="ruangan_id" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+            <option value="">-- Pilih Ruang --</option>
+            ${state.ruangan.map(r => `<option value="${r.id}">${esc(r.nama_ruang)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Jumlah *</label>
+          <input name="jumlah" type="number" min="1" value="1" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Satuan</label>
+          <input name="satuan" value="Unit" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Tahun</label>
+          <input name="tahun_pengadaan" type="number" value="2026" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Sumber Dana</label>
+          <select name="sumber_dana" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+            <option>BOSP Reguler</option>
+            <option>BOSP Kinerja</option>
+            <option>BOSDA</option>
+            <option>Komite</option>
+            <option>Hibah</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Harga Satuan (Rp)</label>
+          <input name="harga_perolehan" type="number" min="0" value="0" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Kondisi</label>
+        <select name="kondisi" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+          <option>Baik</option>
+          <option>Rusak Ringan</option>
+          <option>Rusak Berat</option>
+        </select>
+      </div>
+    `;
+    showModal('Tambah Barang Inventaris', html, async (fd) => {
+      await DB.saveBarang({
+        kode_barang: fd.get('kode_barang').trim().toUpperCase(),
+        kategori: fd.get('kategori'),
+        nama_barang: fd.get('nama_barang').trim(),
+        merk_tipe: fd.get('merk_tipe')?.trim() || null,
+        ruangan_id: fd.get('ruangan_id') || null,
+        jumlah: Number(fd.get('jumlah')) || 1,
+        satuan: fd.get('satuan')?.trim() || 'Unit',
+        tahun_pengadaan: Number(fd.get('tahun_pengadaan')) || 2026,
+        sumber_dana: fd.get('sumber_dana'),
+        harga_perolehan: Number(fd.get('harga_perolehan')) || 0,
+        kondisi: fd.get('kondisi')
+      });
+      showToast('Barang berhasil disimpan');
+      loadInventaris();
+      loadDashboard();
+    });
+  }
+
+  // INISIALISASI SAAT HALAMAN SIAP
+  document.addEventListener('DOMContentLoaded', () => {
+    lucide.createIcons();
+    const badgeNpsn = document.getElementById('badge-npsn');
+    if (badgeNpsn) badgeNpsn.textContent = 'NPSN: ' + DB.npsn;
+
+    document.querySelectorAll('[data-nav]').forEach(el => {
+      el.addEventListener('click', () => switchView(el.dataset.nav));
+    });
+
+    loadDashboard();
+  });
+})();
