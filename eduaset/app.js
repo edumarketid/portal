@@ -48,7 +48,9 @@
       loadInventaris();
     }
   }
-
+} else if (target === 'peminjaman') {
+  window.EduAsetPeminjaman?.load();
+}
   // Notifikasi singkat (toast)
   function showToast(msg, type = 'success') {
     let toast = document.getElementById('eduaset-toast');
