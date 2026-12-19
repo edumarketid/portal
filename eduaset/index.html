@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>EduAset - Manajemen Sarpras & Inventaris Sekolah</title>
   <meta name="theme-color" content="#0f766e" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -207,5 +209,15 @@
       el.addEventListener('click', () => switchView(el.dataset.nav));
     });
   </script>
+  <script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js', { scope: '/eduaset/' })
+        .then(() => console.log('SW EduAset aktif di /eduaset/'))
+        .catch((err) => console.warn('SW EduAset gagal:', err));
+    });
+  }
+</script>
 </body>
 </html>
