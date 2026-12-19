@@ -272,6 +272,12 @@
             <button data-delete="${b.id}" data-type="barang" data-label="${esc(b.nama_barang)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold flex items-center gap-1">
               <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
             </button>
+            <button data-mutasi="${b.id}" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-semibold flex items-center gap-1">
+  <i data-lucide="arrow-right-left" class="w-3 h-3"></i> Pindah
+</button>
+<button data-servis="${b.id}" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold flex items-center gap-1">
+  <i data-lucide="wrench" class="w-3 h-3"></i> Servis
+</button>
           </div>
         </div>
       `;
