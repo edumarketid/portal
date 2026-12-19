@@ -260,3 +260,113 @@ window.EduAsetPrintDokumen = {
     setTimeout(() => window.print(), 250);
   }
 };
+/**
+   * 3. CETAK BERITA ACARA PEMINJAMAN BARANG INVENTARIS (F4)
+   * @param {Object} pinjam - Data header + detail barang
+   * @param {Object} pengaturan - Data dari EduAsetDB.getPengaturan()
+   */
+  cetakBeritaAcara(pinjam, pengaturan = {}) {
+    const printArea = document.getElementById('print-area');
+    if (!printArea || !pinjam) return;
+
+    const details = pinjam.detail || [];
+    const rows = details.length
+      ? details.map((d, i) => `
+          <tr>
+            <td style="text-align:center;">${i + 1}</td>
+            <td>${d.barang?.kode_barang || '-'}</td>
+            <td>${d.barang?.nama_barang || '-'}</td>
+            <td>${d.barang?.merk_tipe || '-'}</td>
+            <td style="text-align:center;">${d.jumlah} ${d.barang?.satuan || 'Unit'}</td>
+            <td style="text-align:center;">${d.kondisi_pinjam || 'Baik'}</td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="6" style="text-align:center;">-</td></tr>`;
+
+    printArea.innerHTML = `
+      <div class="doc-f4">
+        ${this.renderKop(pengaturan)}
+
+        <div class="doc-title">
+          <h2>Berita Acara Peminjaman Barang / Inventaris Sekolah</h2>
+          <div class="nomor">Nomor: ${pinjam.nomor_ba}</div>
+        </div>
+
+        <p style="text-align:justify;">
+          Pada hari ini, tanggal <strong>${this.tglIndo(pinjam.tanggal_pinjam)}</strong>, telah dilakukan serah terima peminjaman barang inventaris milik <strong>${pengaturan.nama_sekolah || 'SMK Negeri 1 Wakatobi'}</strong> antara:
+        </p>
+
+        <table class="doc-meta-table" style="margin: 10px 0 10px 16px;">
+          <tr>
+            <td style="width:160px;"><strong>PIHAK PERTAMA</strong></td>
+            <td style="width:10px;">:</td>
+            <td><strong>${pengaturan.wakasek_sarpras_nama || pengaturan.pengurus_barang_nama || 'Wakasek Sarpras / Pengurus Barang'}</strong></td>
+          </tr>
+          <tr>
+            <td>NIP / Jabatan</td>
+            <td>:</td>
+            <td>${pengaturan.wakasek_sarpras_nip || '-'} / Wakasek Sarpras</td>
+          </tr>
+          <tr>
+            <td style="padding-top:8px;"><strong>PIHAK KEDUA</strong></td>
+            <td style="padding-top:8px;">:</td>
+            <td style="padding-top:8px;"><strong>${pinjam.peminjam_nama}</strong> (${pinjam.peminjam_tipe})</td>
+          </tr>
+          <tr>
+            <td>NIP / NISN / Jabatan</td>
+            <td>:</td>
+            <td>${pinjam.peminjam_nip_nis || '-'} / ${pinjam.peminjam_jabatan_kelas || '-'}</td>
+          </tr>
+          <tr>
+            <td>Keperluan</td>
+            <td>:</td>
+            <td>${pinjam.keperluan || '-'}</td>
+          </tr>
+          <tr>
+            <td>Estimasi Pengembalian</td>
+            <td>:</td>
+            <td>${pinjam.estimasi_kembali ? this.tglIndo(pinjam.estimasi_kembali) : 'Sesuai kebutuhan'}</td>
+          </tr>
+        </table>
+
+        <p style="text-align:justify;">Dengan daftar barang yang dipinjam sebagai berikut:</p>
+
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th style="width:30px;">No</th>
+              <th style="width:105px;">Kode Barang</th>
+              <th>Nama Barang</th>
+              <th style="width:100px;">Merk / Tipe</th>
+              <th style="width:70px;">Jumlah</th>
+              <th style="width:85px;">Kondisi</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+
+        <p style="text-align:justify; margin-top:12px;">
+          Pihak Kedua bertanggung jawab penuh menjaga keutuhan dan kondisi barang selama masa peminjaman, serta wajib mengembalikan barang sesuai kondisi semula apabila masa peminjaman telah selesai.
+        </p>
+
+        <div class="doc-ttd-grid" style="margin-top:34px;">
+          <div class="doc-ttd-box">
+            PIHAK KEDUA<br/>
+            Yang Meminjam / Menerima
+            <div class="doc-ttd-space"></div>
+            <div class="doc-ttd-nama">${pinjam.peminjam_nama}</div>
+            <div>${pinjam.peminjam_nip_nis ? 'NIP/NISN. ' + pinjam.peminjam_nip_nis : ''}</div>
+          </div>
+          <div class="doc-ttd-box">
+            PIHAK PERTAMA<br/>
+            Yang Menyerahkan
+            <div class="doc-ttd-space"></div>
+            <div class="doc-ttd-nama">${pengaturan.wakasek_sarpras_nama || '........................................'}</div>
+            <div>NIP. ${pengaturan.wakasek_sarpras_nip || '............................'}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    setTimeout(() => window.print(), 250);
+  }
