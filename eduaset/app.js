@@ -238,22 +238,31 @@
         b.kondisi === 'Rusak Ringan' ? 'bg-amber-50 text-amber-700' :
         'bg-rose-50 text-rose-700';
 
+      const thumbHtml = b.foto_url
+        ? `<img src="${esc(b.foto_url)}" alt="${esc(b.nama_barang)}" class="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0" />`
+        : `<div class="w-14 h-14 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center shrink-0"><i data-lucide="image" class="w-5 h-5"></i></div>`;
+
       return `
         <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2">
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-1 min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">${esc(b.kode_barang)}</span>
-                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${badgeKondisi}">${esc(b.kondisi)}</span>
+          <div class="flex items-start gap-3">
+            ${thumbHtml}
+            <div class="flex-1 min-w-0">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1 min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">${esc(b.kode_barang)}</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${badgeKondisi}">${esc(b.kondisi)}</span>
+                  </div>
+                  <h3 class="text-sm font-bold text-slate-800 truncate">${esc(b.nama_barang)}</h3>
+                  <p class="text-[11px] text-slate-500">
+                    ${esc(b.ruangan?.nama_ruang || 'Belum ditempatkan')} • ${esc(b.sumber_dana || '-')} ${b.tahun_pengadaan ? '(' + b.tahun_pengadaan + ')' : ''}
+                  </p>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-sm font-bold text-teal-800">${b.jumlah} <span class="text-[11px] font-normal text-slate-500">${esc(b.satuan || 'Unit')}</span></p>
+                  <p class="text-[10px] text-slate-400 mt-0.5">${formatRupiah(b.harga_perolehan)}</p>
+                </div>
               </div>
-              <h3 class="text-sm font-bold text-slate-800 truncate">${esc(b.nama_barang)}</h3>
-              <p class="text-[11px] text-slate-500">
-                ${esc(b.ruangan?.nama_ruang || 'Belum ditempatkan')} • ${esc(b.sumber_dana || '-')} ${b.tahun_pengadaan ? '(' + b.tahun_pengadaan + ')' : ''}
-              </p>
-            </div>
-            <div class="text-right shrink-0">
-              <p class="text-sm font-bold text-teal-800">${b.jumlah} <span class="text-[11px] font-normal text-slate-500">${esc(b.satuan || 'Unit')}</span></p>
-              <p class="text-[10px] text-slate-400 mt-0.5">${formatRupiah(b.harga_perolehan)}</p>
             </div>
           </div>
           <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
