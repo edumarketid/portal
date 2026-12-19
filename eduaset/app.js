@@ -208,7 +208,19 @@
     container.querySelectorAll('[data-delete]').forEach(btn => {
       btn.addEventListener('click', () => handleDelete(btn.dataset.type, btn.dataset.delete, btn.dataset.label));
     });
+container.querySelectorAll('[data-mutasi]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const brg = state.barang.find(x => x.id === btn.dataset.mutasi);
+    window.EduAsetRiwayat?.openMutasi(brg);
+  });
+});
 
+container.querySelectorAll('[data-servis]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const brg = state.barang.find(x => x.id === btn.dataset.servis);
+    window.EduAsetRiwayat?.openServis(brg);
+  });
+});
     // Event filter & cari barang
     const searchEl = document.getElementById('inv-search');
     if (searchEl) {
