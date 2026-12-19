@@ -32,24 +32,30 @@
   }
 
   // Navigasi antar halaman utama
-  function switchView(target) {
-    state.activeView = target;
-    document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
-    const activeSec = document.getElementById('view-' + target);
-    if (activeSec) activeSec.classList.remove('hidden');
-
-    document.querySelectorAll('.nav-item').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.nav === target);
-    });
-
-    if (target === 'dashboard') {
-      loadDashboard();
-    } else if (target === 'inventaris') {
-      loadInventaris();
-    }
+ function switchView(target) {
+  // Matikan kamera jika pindah keluar dari tab scan
+  if (target !== 'scan') {
+    window.EduAsetScanner?.stop();
   }
-} else if (target === 'peminjaman') {
-  window.EduAsetPeminjaman?.load();
+
+  state.activeView = target;
+  document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
+  const activeSec = document.getElementById('view-' + target);
+  if (activeSec) activeSec.classList.remove('hidden');
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.nav === target);
+  });
+
+  if (target === 'dashboard') {
+    loadDashboard();
+  } else if (target === 'inventaris') {
+    loadInventaris();
+  } else if (target === 'peminjaman') {
+    window.EduAsetPeminjaman?.load();
+  } else if (target === 'scan') {
+    window.EduAsetScanner?.open();
+  }
 }
   // Notifikasi singkat (toast)
   function showToast(msg, type = 'success') {
