@@ -6,7 +6,8 @@
     "kirim presensi ke wali",
     "kirim wa ke wali",
     "wa wali",
-    "tentang aplikasi"
+    "tentang aplikasi",
+    "tindak lanjut"
   ];
 
   // Menu yang WAJIB terkunci saat mode PETUGAS
@@ -16,7 +17,6 @@
     "edit data siswa",
     "kelola data siswa",
     "atur hari libur",
-    "tindak lanjut",
     "pindah/naik kelas",
     "pindah & naik kelas",
     "naik kelas",
