@@ -745,23 +745,64 @@ async function sendTLClassSummaryWA() {
   window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
 }
 
+function getTLStorageKeySafe(npsn) {
+  const cleanNpsn = String(npsn || getActiveNpsnSafe() || "default").trim();
+  return `TL_STATUS_STORE_${cleanNpsn}`;
+}
+
+function getScopedTLStatusStore(npsn) {
+  const scopedKey = getTLStorageKeySafe(npsn);
+  try {
+    const rawScoped = localStorage.getItem(scopedKey);
+    if (rawScoped) {
+      const parsed = JSON.parse(rawScoped);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+
+    // Fallback baca kunci lama jika migrasi belum penuh
+    const rawLegacy = localStorage.getItem("TL_STATUS_STORE");
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy);
+      if (parsedLegacy && typeof parsedLegacy === "object") return parsedLegacy;
+    }
+  } catch (_) {}
+
+  if (typeof getLocalTLStatusList === "function") {
+    try {
+      const fallbackList = getLocalTLStatusList();
+      if (fallbackList && typeof fallbackList === "object") return fallbackList;
+    } catch (_) {}
+  }
+  return {};
+}
+
+function saveScopedTLStatusStore(npsn, storeObj) {
+  const scopedKey = getTLStorageKeySafe(npsn);
+  localStorage.setItem(scopedKey, JSON.stringify(storeObj || {}));
+}
+
 async function renderTindakLanjutView() {
   const container = document.getElementById("tindak-lanjut-list-container");
-  const selectedClassFilter = document.getElementById("tl-filter-class").value;
-  const npsn = getActiveNpsnSafe();
+  const filterEl = document.getElementById("tl-filter-class");
+  const selectedClassFilter = filterEl ? filterEl.value : "ALL";
+  const npsn = String(getActiveNpsnSafe() || "").trim();
+  const schoolId = typeof getActiveSchoolIdSafe === "function" ? getActiveSchoolIdSafe() : null;
   const d = new Date();
   const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+  if (!container) return;
   container.innerHTML = `<div class="text-center py-6 text-xs text-gray-400 font-bold"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Menganalisis riwayat absensi siswa...</div>`;
 
   if (navigator.onLine && npsn) {
     try {
-      const { data: fullHistData } = await supabaseClient
+      const { data: fullHistData, error: histError } = await supabaseClient
         .from("absensi_harian")
         .select("log_id, tanggal, id_siswa, siswa_id, nama, kelas, jam_pagi, status_pagi, jam_siang, status_siang, status_akhir, status_kehadiran, npsn, sekolah_id")
         .eq("npsn", npsn);
 
-      if (fullHistData && Array.isArray(fullHistData)) {
+      if (histError) {
+        console.warn("Gagal memuat riwayat absensi_harian:", histError.message);
+      } else if (Array.isArray(fullHistData)) {
         fetchedAttendanceHistory = fullHistData.map((a) => {
           const tgl = formatCleanDateLocal(a.tanggal);
           const idS = String(a.id_siswa || a.siswa_id || "").trim();
@@ -785,24 +826,34 @@ async function renderTindakLanjutView() {
         });
       }
 
-      const { data: tlCloudData } = await supabaseClient
+      let tlQuery = supabaseClient
         .from("tindak_lanjut")
-        .select("id_siswa, tanggal, catatan, kategori, npsn")
-        .eq("npsn", npsn);
+        .select("id_siswa, tanggal, catatan, kategori, npsn, sekolah_id, updated_at")
+        .eq("npsn", npsn)
+        .order("tanggal", { ascending: false });
 
-      if (tlCloudData && Array.isArray(tlCloudData)) {
+      if (schoolId) {
+        tlQuery = tlQuery.eq("sekolah_id", schoolId);
+      }
+
+      const { data: tlCloudData, error: tlError } = await tlQuery;
+
+      if (tlError) {
+        console.warn("Gagal memuat tindak_lanjut dari server:", tlError.message);
+      } else if (Array.isArray(tlCloudData)) {
         const cloudStore = {};
         tlCloudData.forEach((row) => {
           const idS = String(row.id_siswa || "").trim();
-          if (idS) {
+          if (idS && !cloudStore[idS]) {
             cloudStore[idS] = {
               tanggal: row.tanggal || "",
               catatan: row.catatan || "",
-              kategori: row.kategori || ""
+              kategori: row.kategori || "",
+              sekolah_id: row.sekolah_id || schoolId || null
             };
           }
         });
-        localStorage.setItem("TL_STATUS_STORE", JSON.stringify(cloudStore));
+        saveScopedTLStatusStore(npsn, cloudStore);
       }
     } catch (e) {
       console.warn("Menggunakan cache lokal untuk Tindak Lanjut:", e);
@@ -810,25 +861,29 @@ async function renderTindakLanjutView() {
   }
 
   const allHistory = await getMergedDeduplicatedAttendanceHistory();
-  const tlStore = getLocalTLStatusList();
+  const tlStore = getScopedTLStatusStore(npsn);
   const filteredByClassStudents = getScopedActiveStudentsSafe().filter(
     (s) => selectedClassFilter === "ALL" || s.kelas === selectedClassFilter
   );
 
   const detectedList = filteredByClassStudents
     .map((std) => {
+      const studentId = String(std.id_siswa || "").trim();
+      const savedInfo = tlStore[studentId] || null;
       const categories = evaluateStudentViolations(std, allHistory);
-      if (categories.length === 0 && !tlStore[std.id_siswa]) return null;
+
+      if (categories.length === 0 && !savedInfo) return null;
+
       const displayCategory = categories.length > 0
         ? categories.join(", ")
-        : (tlStore[std.id_siswa]?.kategori || "Riwayat Tindak Lanjut");
+        : (savedInfo && savedInfo.kategori ? savedInfo.kategori : "Riwayat Tindak Lanjut");
 
       return {
-        student: std,
+        student: { ...std, id_siswa: studentId },
         categories,
         categoryText: displayCategory,
-        isDone: !!tlStore[std.id_siswa],
-        savedInfo: tlStore[std.id_siswa] || null
+        isDone: Boolean(savedInfo),
+        savedInfo
       };
     })
     .filter(Boolean);
@@ -836,8 +891,10 @@ async function renderTindakLanjutView() {
   const pendingItems = detectedList.filter((item) => !item.isDone);
   const doneItems = detectedList.filter((item) => item.isDone);
 
-  document.getElementById("tl-count-pending").innerText = pendingItems.length;
-  document.getElementById("tl-count-done").innerText = doneItems.length;
+  const pendingEl = document.getElementById("tl-count-pending");
+  const doneEl = document.getElementById("tl-count-done");
+  if (pendingEl) pendingEl.innerText = pendingItems.length;
+  if (doneEl) doneEl.innerText = doneItems.length;
 
   const activeItems = currentTLTab === "pending" ? pendingItems : doneItems;
 
@@ -869,6 +926,10 @@ async function renderTindakLanjutView() {
       catatan: (info && info.catatan) || ""
     }, "WA Wali");
 
+    const safeNamaJs = String(std.nama || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const safeKategoriJs = String(item.categoryText || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const safeIdJs = String(std.id_siswa || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
     return `
       <div class="bg-white p-3.5 rounded-2xl border ${isDone ? "border-emerald-200 bg-emerald-50/20" : "border-rose-200 shadow-sm"} space-y-2">
         <div class="flex items-start justify-between gap-2">
@@ -882,24 +943,24 @@ async function renderTindakLanjutView() {
         </div>
 
         <div class="p-2 rounded-xl text-xs font-semibold ${isDone ? "bg-emerald-50 text-emerald-900 border border-emerald-100" : "bg-rose-50 text-rose-900 border border-rose-100"}">
-          <i class="fa-solid fa-triangle-exclamation text-[10px] mr-1"></i> Pelanggaran: ${item.categoryText}
+          <i class="fa-solid fa-triangle-exclamation text-[10px] mr-1"></i> ${isDone ? "Riwayat Kasus" : "Pelanggaran"}: ${item.categoryText}
         </div>
 
         ${isDone ? `
           <div class="bg-gray-50 p-2 rounded-xl text-[11px] text-gray-700 border border-gray-200 space-y-0.5">
-            <p><b>Catatan Tindakan:</b> ${info.catatan || "-"}</p>
-            <p class="text-[9px] text-gray-400">Ditangani tgl: ${info.tanggal}</p>
+            <p><b>Catatan Tindakan:</b> ${(info && info.catatan) || "-"}</p>
+            <p class="text-[9px] text-gray-400">Ditangani tgl: ${(info && info.tanggal) || "-"}</p>
           </div>
         ` : ""}
 
         <div class="pt-1 flex justify-end items-center gap-2 border-t border-gray-100">
           ${waBtnHtml}
           ${!isDone ? `
-            <button onclick="openTLActionModal('${std.id_siswa}', '${std.nama.replace(/'/g, "\\'")}', '${item.categoryText.replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-rose-600 text-white font-bold text-xs rounded-xl shadow-sm hover:bg-rose-700 active:scale-95 transition flex items-center gap-1.5">
+            <button onclick="openTLActionModal('${safeIdJs}', '${safeNamaJs}', '${safeKategoriJs}')" class="px-3 py-1.5 bg-rose-600 text-white font-bold text-xs rounded-xl shadow-sm hover:bg-rose-700 active:scale-95 transition flex items-center gap-1.5">
               <i class="fa-solid fa-user-shield"></i> Tindak Lanjut
             </button>
           ` : `
-            <button onclick="reopenTLStatus('${std.id_siswa}')" class="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px] rounded-lg hover:bg-amber-100 transition flex items-center gap-1">
+            <button onclick="reopenTLStatus('${safeIdJs}')" class="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px] rounded-lg hover:bg-amber-100 transition flex items-center gap-1">
               <i class="fa-solid fa-arrow-rotate-left"></i> Buka Kembali
             </button>
           `}
@@ -910,9 +971,9 @@ async function renderTindakLanjutView() {
 }
 
 function openTLActionModal(idSiswa, nama, kategoriText) {
-  document.getElementById("tl-modal-id-siswa").value = idSiswa;
-  document.getElementById("tl-modal-nama").value = nama;
-  document.getElementById("tl-modal-kategori-text").value = kategoriText;
+  document.getElementById("tl-modal-id-siswa").value = String(idSiswa || "").trim();
+  document.getElementById("tl-modal-nama").value = nama || "";
+  document.getElementById("tl-modal-kategori-text").value = kategoriText || "";
   document.getElementById("tl-modal-catatan").value = "";
   document.getElementById("tl-action-modal").classList.remove("hidden");
 }
@@ -922,35 +983,51 @@ function closeTLActionModal() {
 }
 
 async function confirmSaveTLAction() {
-  const idSiswa = document.getElementById("tl-modal-id-siswa").value.trim();
-  const catatan = document.getElementById("tl-modal-catatan").value.trim();
-  const kategoriText = document.getElementById("tl-modal-kategori-text").value.trim();
-  const npsn = getActiveNpsnSafe();
-  const schoolId = getActiveSchoolIdSafe();
+  const idSiswa = String(document.getElementById("tl-modal-id-siswa").value || "").trim();
+  const catatan = String(document.getElementById("tl-modal-catatan").value || "").trim();
+  const kategoriText = String(document.getElementById("tl-modal-kategori-text").value || "").trim();
+  const npsn = String(getActiveNpsnSafe() || "").trim();
+  const schoolId = typeof getActiveSchoolIdSafe === "function" ? getActiveSchoolIdSafe() : null;
 
+  if (!idSiswa) return alert("ID siswa tidak valid!");
   if (!catatan) return alert("Isi catatan penanganan terlebih dahulu!");
 
   const d = new Date();
   const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const nowIso = new Date().toISOString();
 
-  saveLocalTLStatus(idSiswa, {
+  if (typeof saveLocalTLStatus === "function") {
+    saveLocalTLStatus(idSiswa, {
+      tanggal: todayStr,
+      catatan,
+      kategori: kategoriText
+    });
+  }
+
+  const scopedStore = getScopedTLStatusStore(npsn);
+  scopedStore[idSiswa] = {
     tanggal: todayStr,
     catatan,
-    kategori: kategoriText
-  });
+    kategori: kategoriText,
+    sekolah_id: schoolId || null
+  };
+  saveScopedTLStatusStore(npsn, scopedStore);
 
   if (navigator.onLine && npsn) {
     try {
+      const payload = {
+        npsn,
+        sekolah_id: schoolId || null,
+        id_siswa: idSiswa,
+        tanggal: todayStr,
+        catatan,
+        kategori: kategoriText,
+        updated_at: nowIso
+      };
+
       const { error } = await supabaseClient
         .from("tindak_lanjut")
-        .upsert([{
-          npsn,
-          sekolah_id: schoolId,
-          id_siswa: idSiswa,
-          tanggal: todayStr,
-          catatan,
-          kategori: kategoriText
-        }], { onConflict: "npsn,id_siswa" });
+        .upsert([payload], { onConflict: "npsn,id_siswa" });
 
       if (error) {
         alert("Tersimpan di HP, tetapi GAGAL masuk ke database Supabase: " + error.message);
@@ -969,17 +1046,34 @@ async function confirmSaveTLAction() {
 }
 
 async function reopenTLStatus(idSiswa) {
-  const npsn = getActiveNpsnSafe();
+  const cleanId = String(idSiswa || "").trim();
+  const npsn = String(getActiveNpsnSafe() || "").trim();
+  const schoolId = typeof getActiveSchoolIdSafe === "function" ? getActiveSchoolIdSafe() : null;
+
+  if (!cleanId) return;
+
   if (confirm("Yakin ingin membatalkan status penanganan dan mengembalikan ke daftar 'Perlu Penanganan'?")) {
-    removeLocalTLStatus(idSiswa);
+    if (typeof removeLocalTLStatus === "function") {
+      removeLocalTLStatus(cleanId);
+    }
+
+    const scopedStore = getScopedTLStatusStore(npsn);
+    delete scopedStore[cleanId];
+    saveScopedTLStatusStore(npsn, scopedStore);
 
     if (navigator.onLine && npsn) {
       try {
-        const { error } = await supabaseClient
+        let delQuery = supabaseClient
           .from("tindak_lanjut")
           .delete()
           .eq("npsn", npsn)
-          .eq("id_siswa", idSiswa);
+          .eq("id_siswa", cleanId);
+
+        if (schoolId) {
+          delQuery = delQuery.eq("sekolah_id", schoolId);
+        }
+
+        const { error } = await delQuery;
 
         if (error) {
           alert("Status lokal dibuka kembali, tetapi GAGAL menghapus di server: " + error.message);
@@ -988,6 +1082,10 @@ async function reopenTLStatus(idSiswa) {
         console.error("Gagal menghapus tindak_lanjut dari server:", e);
       }
     }
+
+    renderTindakLanjutView();
+  }
+}
 
     renderTindakLanjutView();
   }
