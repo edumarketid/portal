@@ -34,6 +34,17 @@
     return String(idSiswa || "").trim();
   }
 
+  function normalizeTLDateStr(val) {
+    if (!val) return "";
+    if (typeof formatCleanDateLocal === "function") {
+      const cleaned = formatCleanDateLocal(val);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(cleaned || ""))) return String(cleaned);
+    }
+    const raw = String(val).trim();
+    const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : raw;
+  }
+
   function getTLTodayStr() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -41,6 +52,92 @@
 
   function escapeJsSingleQuote(val) {
     return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+
+  function getHolidayDateSetSafe() {
+    const dates = new Set();
+    const addEntry = (item) => {
+      if (!item) return;
+      if (typeof item === "string") {
+        const clean = normalizeTLDateStr(item);
+        if (clean) dates.add(clean);
+        return;
+      }
+      if (typeof item === "object") {
+        const start = normalizeTLDateStr(
+          item.tanggal || item.date || item.tgl_mulai || item.start_date || item.mulai || ""
+        );
+        const end = normalizeTLDateStr(
+          item.tgl_selesai || item.end_date || item.selesai || start
+        );
+        if (!start) return;
+        const startDt = new Date(`${start}T00:00:00`);
+        const endDt = new Date(`${end || start}T00:00:00`);
+        if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime())) {
+          dates.add(start);
+          return;
+        }
+        const cur = new Date(startDt);
+        let guard = 0;
+        while (cur <= endDt && guard < 366) {
+          const y = cur.getFullYear();
+          const m = String(cur.getMonth() + 1).padStart(2, "0");
+          const d = String(cur.getDate()).padStart(2, "0");
+          dates.add(`${y}-${m}-${d}`);
+          cur.setDate(cur.getDate() + 1);
+          guard++;
+        }
+      }
+    };
+
+    const globalsToCheck = [
+      typeof holidayDates !== "undefined" ? holidayDates : null,
+      typeof HOLIDAY_DATES !== "undefined" ? HOLIDAY_DATES : null,
+      typeof cachedHolidays !== "undefined" ? cachedHolidays : null,
+      typeof serverHolidays !== "undefined" ? serverHolidays : null
+    ];
+
+    globalsToCheck.forEach((src) => {
+      if (Array.isArray(src)) src.forEach(addEntry);
+    });
+
+    const npsn = getTLNpsnSafe();
+    const storageKeys = [
+      npsn ? `SCHOOL_HOLIDAYS_${npsn}` : "",
+      npsn ? `HOLIDAY_DATES_${npsn}` : "",
+      "SCHOOL_HOLIDAYS",
+      "HOLIDAY_DATES",
+      "EDUMARKET_HOLIDAYS"
+    ].filter(Boolean);
+
+    storageKeys.forEach((key) => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) parsed.forEach(addEntry);
+      } catch (_) {}
+    });
+
+    return dates;
+  }
+
+  function isNonSchoolDayForTL(dateStr) {
+    const cleanDate = normalizeTLDateStr(dateStr);
+    if (!cleanDate) return false;
+
+    const dt = new Date(`${cleanDate}T00:00:00`);
+    if (!Number.isNaN(dt.getTime()) && dt.getDay() === 0) {
+      return true; // Hari Minggu selalu dikecualikan
+    }
+
+    if (typeof isHolidayDate === "function") {
+      try {
+        if (isHolidayDate(cleanDate)) return true;
+      } catch (_) {}
+    }
+
+    return getHolidayDateSetSafe().has(cleanDate);
   }
 
   function getTLStorageKeySafe(npsn) {
@@ -160,9 +257,7 @@
 
     const uniqueMap = new Map();
     combined.forEach((r) => {
-      const tgl = typeof formatCleanDateLocal === "function"
-        ? formatCleanDateLocal(r.tanggal || r.TANGGAL)
-        : String(r.tanggal || r.TANGGAL || "").trim();
+      const tgl = normalizeTLDateStr(r.tanggal || r.TANGGAL);
       const idS = String(r.id_siswa || r.siswa_id || r.ID_SISWA || "").trim().toUpperCase();
       if (tgl && idS) {
         uniqueMap.set(`${tgl}_${idS}`, {
@@ -185,34 +280,45 @@
 
   function evaluateStudentViolations(std, allUniqueHistory) {
     const idS = String((std && std.id_siswa) || "").trim().toUpperCase();
-    const stdRecords = (Array.isArray(allUniqueHistory) ? allUniqueHistory : []).filter(
-      (r) => String(r.id_siswa || "").trim().toUpperCase() === idS
-    );
-    stdRecords.sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+    const stdRecords = (Array.isArray(allUniqueHistory) ? allUniqueHistory : [])
+      .filter((r) => String(r.id_siswa || "").trim().toUpperCase() === idS)
+      .sort((a, b) => String(normalizeTLDateStr(a.tanggal)).localeCompare(String(normalizeTLDateStr(b.tanggal))));
+
+    const effectiveRecords = stdRecords.filter((r) => {
+      const tgl = normalizeTLDateStr(r.tanggal);
+      const stAkhir = String(r.status_akhir || "").trim().toUpperCase();
+      if (stAkhir === "LIBUR") return false;
+      return !isNonSchoolDayForTL(tgl);
+    });
 
     let totalAlpa = 0;
-    stdRecords.forEach((r) => {
+    effectiveRecords.forEach((r) => {
       if (r.status_akhir === "ALPA") totalAlpa++;
     });
 
     let maxSeqTerlambat = 0;
     let currentSeqTerlambat = 0;
-    stdRecords.forEach((r) => {
-      if (r.status_pagi === "TERLAMBAT") {
+    effectiveRecords.forEach((r) => {
+      const stPagi = String(r.status_pagi || "").trim().toUpperCase();
+      const stAkhir = String(r.status_akhir || "").trim().toUpperCase();
+      const isLate = stPagi === "TERLAMBAT" || (!stPagi && stAkhir === "TERLAMBAT");
+
+      if (isLate) {
         currentSeqTerlambat++;
         if (currentSeqTerlambat > maxSeqTerlambat) maxSeqTerlambat = currentSeqTerlambat;
-      } else if (r.status_pagi === "HADIR") {
+      } else if (stPagi === "HADIR" || stAkhir === "HADIR") {
         currentSeqTerlambat = 0;
       }
     });
 
     let maxSeqBolos = 0;
     let currentSeqBolos = 0;
-    stdRecords.forEach((r) => {
-      if (r.status_akhir === "BOLOS") {
+    effectiveRecords.forEach((r) => {
+      const stAkhir = String(r.status_akhir || "").trim().toUpperCase();
+      if (stAkhir === "BOLOS") {
         currentSeqBolos++;
         if (currentSeqBolos > maxSeqBolos) maxSeqBolos = currentSeqBolos;
-      } else if (r.status_akhir !== "") {
+      } else if (stAkhir !== "") {
         currentSeqBolos = 0;
       }
     });
@@ -248,9 +354,7 @@
           console.warn("Gagal memuat riwayat absensi_harian:", histError.message);
         } else if (Array.isArray(fullHistData)) {
           fetchedAttendanceHistory = fullHistData.map((a) => {
-            const tgl = typeof formatCleanDateLocal === "function"
-              ? formatCleanDateLocal(a.tanggal)
-              : String(a.tanggal || "").trim();
+            const tgl = normalizeTLDateStr(a.tanggal);
             const idS = String(a.id_siswa || a.siswa_id || "").trim();
             const logId = a.log_id || `${npsn}_${tgl}_${idS}`;
             const stAkhir = a.status_akhir || a.status_kehadiran || "HADIR";
@@ -272,23 +376,20 @@
           });
         }
 
-        let tlQuery = supabaseClient
+        const { data: tlCloudData, error: tlError } = await supabaseClient
           .from("tindak_lanjut")
           .select("id_siswa, tanggal, catatan, kategori, npsn, sekolah_id, updated_at")
           .eq("npsn", npsn)
           .order("tanggal", { ascending: false });
-
-        if (schoolId) {
-          tlQuery = tlQuery.eq("sekolah_id", schoolId);
-        }
-
-        const { data: tlCloudData, error: tlError } = await tlQuery;
 
         if (tlError) {
           console.warn("Gagal memuat tindak_lanjut dari server:", tlError.message);
         } else if (Array.isArray(tlCloudData)) {
           const cloudStore = {};
           tlCloudData.forEach((row) => {
+            if (schoolId && row.sekolah_id && String(row.sekolah_id) !== String(schoolId)) {
+              return;
+            }
             const idS = normalizeTLStudentId(row.id_siswa);
             if (idS && !cloudStore[idS]) {
               cloudStore[idS] = {
@@ -507,7 +608,6 @@
   async function reopenTLStatus(idSiswa) {
     const cleanId = normalizeTLStudentId(idSiswa);
     const npsn = getTLNpsnSafe();
-    const schoolId = getTLSchoolIdSafe();
 
     if (!cleanId) return;
 
@@ -516,17 +616,12 @@
 
       if (navigator.onLine && npsn && typeof supabaseClient !== "undefined" && supabaseClient) {
         try {
-          let delQuery = supabaseClient
+          const { error } = await supabaseClient
             .from("tindak_lanjut")
             .delete()
             .eq("npsn", npsn)
             .eq("id_siswa", cleanId);
 
-          if (schoolId) {
-            delQuery = delQuery.eq("sekolah_id", schoolId);
-          }
-
-          const { error } = await delQuery;
           if (error) {
             alert("Status lokal dibuka kembali, tetapi GAGAL menghapus di server: " + error.message);
           }
@@ -586,7 +681,7 @@
     window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
   }
 
-  // Ekspos fungsi global agar onclick di index.html tetap bekerja
+  window.isNonSchoolDayForTL = isNonSchoolDayForTL;
   window.getTLStorageKeySafe = getTLStorageKeySafe;
   window.getScopedTLStatusStore = getScopedTLStatusStore;
   window.saveScopedTLStatusStore = saveScopedTLStatusStore;
