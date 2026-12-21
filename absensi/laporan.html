@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laporan Absensi Siswa</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f4f7fb;color:#172033}
+.wrap{max-width:1500px;margin:auto;padding:18px}
+.head,.panel{background:#fff;border:1px solid #dbe4ef;border-radius:16px;box-shadow:0 6px 22px rgba(15,40,80,.08)}
+.head{padding:18px;margin-bottom:15px;display:flex;justify-content:space-between;gap:15px;align-items:center}
+.head h1{margin:0;color:#0b3b82;font-size:23px}.head p{margin:5px 0 0;color:#64748b;font-size:12px}
+.actions{display:flex;gap:8px}.btn{border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer}
+.primary{background:#1976d2;color:#fff}.light{background:#eef4fb;color:#0b3b82}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:15px}
+.panel{padding:18px;margin-bottom:15px}.panel h2{margin:0 0 5px;color:#0b3b82;font-size:17px}
+.desc{font-size:11px;color:#64748b;margin-bottom:12px}
+.row{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.field{margin-bottom:12px}.field label{display:block;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;margin-bottom:5px}
+.field input,.field select{width:100%;height:40px;border:1px solid #dbe4ef;border-radius:9px;padding:0 11px;background:#fff}
+.field input[readonly],.field select[disabled]{background:#f1f5f9;color:#334155;cursor:not-allowed}
+.plt-box{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.plt-box b{display:block;font-size:12px;color:#92400e}
+.plt-box span{display:block;font-size:10px;color:#78350f}
+.plt-box input[type="checkbox"]{width:18px;height:18px;accent-color:#d97706;cursor:pointer}
+.report-list{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.report-item{border:1px solid #dbe4ef;border-radius:12px;padding:12px;background:#f8fafc;cursor:pointer;text-align:center;font-weight:800;color:#334155}
+.report-item.active{background:#dbeafe;border-color:#1976d2;color:#0b3b82}
+.logo-preview{min-height:120px;border:1px dashed #b8c5d6;border-radius:12px;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;color:#64748b;font-size:12px}
+.logo-preview img{max-width:100%;max-height:110px;object-fit:contain}
+.status{font-size:12px;color:#64748b;margin-top:8px;font-weight:bold}.success{color:#166534}.danger{color:#b91c1c}
+.kpi{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:15px}
+.kpi-box{background:#f8fafc;border:1px solid #dbe4ef;border-radius:12px;padding:11px}
+.kpi-label{font-size:9px;color:#64748b;font-weight:800}.kpi-value{font-size:21px;font-weight:900;margin-top:5px}
+.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px;border:1px solid #94a3b8}th{background:#eef4fb;padding:8px;text-align:left;position:sticky;top:0;z-index:2;border:1px solid #94a3b8;font-weight:800}td{padding:7px;border:1px solid #cbd5e1;vertical-align:middle}.filter-cetak{text-align:center;font-size:11px;font-weight:700;margin:0 0 3px;color:#334155}
+.principal{width:290px;margin:32px 20px 0 auto;text-align:left;font-size:12px;min-height:95px;}
+.badge{display:inline-block;padding:4px 7px;border-radius:20px;font-size:9px;font-weight:800}
+.hadir{background:#dcfce7;color:#166534}.terlambat{background:#fef3c7;color:#92400e}.bolos,.alpa{background:#fee2e2;color:#991b1b}
+.sakit{background:#ede9fe;color:#5b21b6}.izin{background:#dbeafe;color:#1d4ed8}.kegiatan{background:#cffafe;color:#155e75}
+.empty{padding:30px;text-align:center;color:#64748b}
+.kop{text-align:center;border-bottom:3px double #111;padding-bottom:2px;margin-bottom:15px;}
+.kop img{max-width:95%;max-height:90px;object-fit:contain}
+.hidden{display:none}
+@media print{ body{background:#fff}.no-print{display:none!important}.wrap{max-width:none;padding:0} .panel{box-shadow:none;border:0;padding:0} .table-wrap{overflow:visible} th{position:static}.kop{margin-top:0} .kpi{display:none!important} .filter-cetak{font-size:11px;margin:0 0 3px} table{font-size:10.5px;border:1.2px solid #64748b} th{border:1px solid #64748b;padding:7px 6px} td{border:1px solid #94a3b8;padding:6px} .principal{width:290px;margin:20px 20px 0 auto;text-align:left} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="head no-print">
+  <div><h1>LAPORAN ABSENSI SISWA</h1><p>Harian, mingguan, bulanan, semester, dan tahunan.</p></div>
+  <div class="actions"><button type="button" class="btn light" onclick="window.close()">Tutup</button><button type="button" class="btn primary" onclick="cetak()">Cetak Laporan</button></div>
+</div>
+<div class="grid no-print">
+<section class="panel">
+  <h2>Identitas Cetak</h2>
+  <div class="desc">Kop sekolah, tahun ajaran otomatis, semester otomatis, dan identitas kepala sekolah.</div>
+  <div class="field"><label>Upload Kop Sekolah</label><input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp"></div>
+  <div class="logo-preview" id="logoPreview">Belum ada kop sekolah.</div>
+  <div class="row">
+    <div class="field"><label>Nama Sekolah</label><input id="namaSekolahGlobal" placeholder="Nama sekolah"></div>
+    <div class="field"><label>Tahun Ajaran (Otomatis)</label><input id="tahunAjaranGlobal" value="2026/2027" readonly></div>
+  </div>
+  <div class="row">
+    <div class="field"><label>Semester (Otomatis)</label><select id="semesterGlobal" disabled><option value="Ganjil">Ganjil</option><option value="Genap">Genap</option></select></div>
+    <div class="field"><label>Tempat Tanda Tangan</label><input id="tempatTtd" value="" placeholder="Contoh: Wangi-Wangi"></div>
+  </div>
+  <div class="row">
+    <div class="field"><label>Nama Kepala Sekolah</label><input id="namaKepala" placeholder="Nama lengkap"></div>
+    <div class="field"><label>NIP Kepala Sekolah</label><input id="nipKepala" placeholder="NIP"></div>
+  </div>
+  <div class="plt-box">
+    <div>
+      <b>Status Plt. Kepala Sekolah</b>
+      <span>Jika aktif, tanda tangan tercetak sebagai Plt. Kepala Sekolah</span>
+    </div>
+    <input type="checkbox" id="statusPltKepsek" onchange="syncPltPreview()">
+  </div>
+  <button type="button" class="btn primary" onclick="simpanPengaturan()">Simpan Pengaturan</button>
+  <div id="statusSimpan" class="status"></div>
+</section>
+<section class="panel">
+  <h2>Jenis Laporan</h2>
+  <div class="desc">Pilih bentuk laporan, kemudian tentukan periode dan filter.</div>
+  <div class="report-list">
+    <div class="report-item active" data-jenis="HARIAN" onclick="pilihJenis('HARIAN')">Harian</div>
+    <div class="report-item" data-jenis="MINGGUAN" onclick="pilihJenis('MINGGUAN')">Mingguan</div>
+    <div class="report-item" data-jenis="BULANAN" onclick="pilihJenis('BULANAN')">Bulanan</div>
+    <div class="report-item" data-jenis="SEMESTER" onclick="pilihJenis('SEMESTER')">Semester</div>
+    <div class="report-item" data-jenis="TAHUNAN" onclick="pilihJenis('TAHUNAN')">Tahunan</div>
+  </div>
+  <div class="row3" style="margin-top:12px">
+    <div class="field" id="tanggalBox"><label>Tanggal</label><input type="date" id="tanggal"></div>
+    <div class="field hidden" id="mulaiBox"><label>Tanggal Mulai</label><input type="date" id="tanggalMulai"></div>
+    <div class="field hidden" id="selesaiBox"><label>Tanggal Selesai</label><input type="date" id="tanggalSelesai"></div>
+  </div>
+  <div class="row3">
+    <div class="field" id="bulanBox"><label>Bulan</label><select id="bulan"><option value="1">Januari</option><option value="2">Februari</option><option value="3">Maret</option><option value="4">April</option><option value="5">Mei</option><option value="6">Juni</option><option value="7">Juli</option><option value="8">Agustus</option><option value="9">September</option><option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option></select></div>
+    <div class="field"><label>Tahun</label><select id="tahun"><option value="2026">2026</option><option value="2027">2027</option><option value="2025">2025</option></select></div>
+    <div class="field" id="semesterBox"><label>Semester</label><select id="semester"><option value="1">Semester 1 (Jul-Des)</option><option value="2">Semester 2 (Jan-Jun)</option></select></div>
+  </div>
+</section>
+</div>
+<section class="panel no-print">
+  <h2>Filter Siswa</h2>
+  <div class="row3">
+    <div class="field"><label>Kelas</label><select id="kelas"><option value="">Semua Kelas</option></select></div>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn primary" onclick="buatLaporan()">Tampilkan Laporan</button>
+    <button type="button" class="btn light" onclick="resetForm()">Reset</button>
+  </div>
+  <div id="loading" class="status"></div>
+</section>
+<section class="panel print-area report-page" id="reportArea">
+  <div class="kop">
+    <div id="logoCetak"></div>
+  </div>
+  <h2 id="judulLaporan" style="text-align:center;margin:0 0 5px">DAFTAR HADIR HARIAN</h2>
+  <div id="filterCetak" class="filter-cetak">Kelas: Semua Kelas</div>
+  <div id="periodeCetak" style="text-align:center;font-size:12px;margin-bottom:15px">-</div>
+  <div class="kpi">
+    <div class="kpi-box"><div class="kpi-label">HADIR</div><div class="kpi-value" id="kHadir">0</div></div>
+    <div class="kpi-box"><div class="kpi-label">TERLAMBAT</div><div class="kpi-value" id="kTerlambat">0</div></div>
+    <div class="kpi-box"><div class="kpi-label">BOLOS</div><div class="kpi-value" id="kBolos">0</div></div>
+    <div class="kpi-box"><div class="kpi-label">ALPA</div><div class="kpi-value" id="kAlpa">0</div></div>
+    <div class="kpi-box"><div class="kpi-label">SAKIT</div><div class="kpi-value" id="kSakit">0</div></div>
+    <div class="kpi-box"><div class="kpi-label">IZIN</div><div class="kpi-value" id="kIzin">0</div></div>
+    <div class="kpi-box"><div class="kpi-label">PERSENTASE</div><div class="kpi-value" id="kPersen">0%</div></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead id="thead"></thead>
+      <tbody id="tbody"><tr><td class="empty">Belum ada laporan. Silakan pilih periode lalu klik Tampilkan Laporan.</td></tr></tbody>
+    </table>
+  </div>
+  <div class="principal">
+    <div><span id="tempatCetak"></span>, <span id="tanggalCetak"></span></div>
+    <div id="jabatanCetak">Kepala Sekolah,</div><br><br><br><br><br><br>
+    <b id="kepalaCetak">Nama Kepala Sekolah</b><br>
+    NIP. <span id="nipCetak">-</span>
+  </div>
+</section>
+</div>
+
+<script>
+const PORTAL_SB_URL = "https://dxajtfkjewarkcohnizt.supabase.co";
+const PORTAL_SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR4YWp0ZmtqZXdhcmtjb2huaXp0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3MjM3MjYsImV4cCI6MjExMjI5OTcyNn0.2oRM49BZNiBCwbrdikXKusqzpr4grQOqR0RGB9B1uUM";
+const supabaseClient = window.supabase.createClient(PORTAL_SB_URL, PORTAL_SB_KEY);
+
+function computeAutoAcademicPeriod(dateObj = new Date()) {
+  const dt = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const year = dt.getFullYear();
+  const monthIndex = dt.getMonth();
+
+  if (monthIndex >= 6) {
+    return {
+      academicYear: `${year}/${year + 1}`,
+      semester: "Ganjil"
+    };
+  }
+  return {
+    academicYear: `${year - 1}/${year}`,
+    semester: "Genap"
+  };
+}
+
+function resolveSchoolContext() {
+  const params = new URLSearchParams(window.location.search);
+  const urlNpsn = String(params.get("npsn") || "").trim();
+  const urlSchoolId = String(params.get("sekolah_id") || params.get("school_id") || "").trim();
+
+  if (urlNpsn) {
+    localStorage.setItem("SCHOOL_NPSN", urlNpsn);
+    localStorage.setItem("EDUMARKET_NPSN", urlNpsn);
+  }
+  if (urlSchoolId) {
+    localStorage.setItem("SCHOOL_ID", urlSchoolId);
+  }
+
+  const npsn = String(
+    urlNpsn ||
+    localStorage.getItem("SCHOOL_NPSN") ||
+    localStorage.getItem("EDUMARKET_NPSN") ||
+    ""
+  ).trim();
+
+  const schoolId = String(
+    urlSchoolId ||
+    localStorage.getItem("SCHOOL_ID") ||
+    localStorage.getItem("EDUMARKET_SCHOOL_ID") ||
+    ""
+  ).trim();
+
+  return { npsn, schoolId };
+}
+
+function isStudentActive(s) {
+  if (!s) return false;
+  if (s.active === false) return false;
+  const st = String(s.status || "").trim().toLowerCase();
+  if (st.includes("non") || st === "keluar" || st === "lulus" || st === "mutasi") {
+    return false;
+  }
+  return true;
+}
+
+async function fetchStudentsForSchool(npsn, schoolId) {
+  let rows = [];
+
+  if (npsn) {
+    const resByNpsn = await supabaseClient
+      .from("siswa")
+      .select("*")
+      .eq("npsn", npsn);
+    if (resByNpsn.error) throw resByNpsn.error;
+    if (Array.isArray(resByNpsn.data) && resByNpsn.data.length > 0) {
+      rows = resByNpsn.data;
+    }
+  }
+
+  if (rows.length === 0 && schoolId) {
+    const resBySchool = await supabaseClient
+      .from("siswa")
+      .select("*")
+      .eq("sekolah_id", schoolId);
+    if (resBySchool.error) throw resBySchool.error;
+    if (Array.isArray(resBySchool.data) && resBySchool.data.length > 0) {
+      rows = resBySchool.data;
+    }
+  }
+
+  return rows;
+}
+
+let logoData = "";
+let logoFileObj = null;
+let jenis = "HARIAN";
+let allStudentsList = [];
+
+function el(id) { return document.getElementById(id); }
+function esc(x) {
+  return String(x == null ? "" : x).replace(/[&<>"']/g, (m) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  }[m]));
+}
+function fmt(x) { return new Intl.NumberFormat("id-ID").format(Number(x) || 0); }
+function pct(x) { return (Number(x) || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }) + "%"; }
+function today() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function syncPltPreview() {
+  const isPlt = Boolean(el("statusPltKepsek") && el("statusPltKepsek").checked);
+  const schoolName = (el("namaSekolahGlobal") && el("namaSekolahGlobal").value.trim()) || localStorage.getItem("SCHOOL_NAME") || "Sekolah";
+  const prefix = isPlt ? "Plt. Kepala" : "Kepala";
+  if (el("jabatanCetak")) {
+    el("jabatanCetak").textContent = `${prefix} ${schoolName},`;
+  }
+}
+
+async function loadSettings() {
+  const { npsn, schoolId } = resolveSchoolContext();
+  const autoPeriod = computeAutoAcademicPeriod(new Date());
+  localStorage.setItem("ACADEMIC_YEAR", autoPeriod.academicYear);
+  localStorage.setItem("SEMESTER", autoPeriod.semester);
+
+  if (el("tahunAjaranGlobal")) el("tahunAjaranGlobal").value = autoPeriod.academicYear;
+  if (el("semesterGlobal")) el("semesterGlobal").value = autoPeriod.semester;
+  if (el("semester")) el("semester").value = autoPeriod.semester === "Genap" ? "2" : "1";
+
+  if (!npsn && !schoolId) {
+    el("statusSimpan").className = "status danger";
+    el("statusSimpan").textContent = "NPSN / sekolah_id belum terbaca.";
+    return;
+  }
+
+  try {
+    const stdData = await fetchStudentsForSchool(npsn, schoolId);
+
+    allStudentsList = (stdData || [])
+      .map((s) => ({
+        id_siswa: String(s.id_siswa || s.id || "").trim(),
+        nama: String(s.nama_lengkap || s.nama || "").trim(),
+        nisn: s.nisn || "-",
+        kelas: s.kelas || "",
+        active: isStudentActive(s)
+      }))
+      .filter((s) => s.active && s.id_siswa && s.nama)
+      .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+
+    const classes = [...new Set(allStudentsList.map((std) => std.kelas))].filter(Boolean).sort((a, b) => a.localeCompare(b, "id"));
+    fill("kelas", classes, "Semua Kelas");
+
+    let cfgData = [];
+    if (npsn) {
+      const resCfg = await supabaseClient.from("pengaturan").select("kunci, nilai").eq("npsn", npsn);
+      if (!resCfg.error && Array.isArray(resCfg.data)) cfgData = resCfg.data;
+    } else if (schoolId) {
+      const resCfgId = await supabaseClient.from("pengaturan").select("kunci, nilai").eq("sekolah_id", schoolId);
+      if (!resCfgId.error && Array.isArray(resCfgId.data)) cfgData = resCfgId.data;
+    }
+
+    const s = {};
+    cfgData.forEach((item) => {
+      s[item.kunci] = item.nilai;
+    });
+
+    const schoolName = s.SCHOOL_NAME || localStorage.getItem("SCHOOL_NAME") || "";
+    const principalName = s.PRINCIPAL_NAME || localStorage.getItem("PRINCIPAL_NAME") || "";
+    const principalNip = s.PRINCIPAL_NIP || localStorage.getItem("PRINCIPAL_NIP") || "";
+    const tempatTtd = s.TEMPAT_TTD || localStorage.getItem("TEMPAT_TTD") || "";
+    const rawPlt = s.IS_PLT_KEPSEK !== undefined ? s.IS_PLT_KEPSEK : localStorage.getItem("IS_PLT_KEPSEK");
+    const isPlt = String(rawPlt || "").toLowerCase() === "true" || String(rawPlt) === "1";
+
+    el("namaSekolahGlobal").value = schoolName;
+    el("namaKepala").value = principalName;
+    el("nipKepala").value = principalNip;
+    el("tempatTtd").value = tempatTtd;
+    if (el("statusPltKepsek")) el("statusPltKepsek").checked = isPlt;
+
+    const folderKey = npsn || schoolId;
+    const localKop = localStorage.getItem(`LOCAL_LOGO_KOP_${folderKey}`) || localStorage.getItem("LOCAL_LOGO_KOP");
+    if (localKop) {
+      logoData = localKop;
+    } else if (folderKey) {
+      const { data: kopData } = supabaseClient.storage.from("media-sekolah").getPublicUrl(`${folderKey}/kop_sekolah.png`);
+      logoData = kopData ? kopData.publicUrl : "";
+    }
+
+    showLogo(logoData);
+    renderIdentity({ namaKepala: principalName, nipKepala: principalNip, isPlt });
+    el("statusSimpan").className = "status success";
+    el("statusSimpan").textContent = `Terhubung: ${allStudentsList.length} siswa aktif terbaca (${autoPeriod.academicYear} • ${autoPeriod.semester}).`;
+  } catch (e) {
+    console.error("Gagal memuat pengaturan:", e);
+    el("statusSimpan").className = "status danger";
+    el("statusSimpan").textContent = "Gagal memuat data: " + e.message;
+  }
+
+  el("tanggal").value = today();
+  el("tanggalMulai").value = today();
+  el("tanggalSelesai").value = today();
+  el("bulan").value = String(new Date().getMonth() + 1);
+}
+
+function fill(id, a, first) {
+  const e = el(id), old = e.value;
+  e.innerHTML = `<option value="">${esc(first || "Pilih")}</option>`;
+  (a || []).forEach((x) => e.insertAdjacentHTML("beforeend", `<option value="${esc(x)}">${esc(x)}</option>`));
+  if ([...e.options].some((o) => o.value === old)) e.value = old;
+}
+
+el("logoFile").addEventListener("change", function () {
+  const { npsn, schoolId } = resolveSchoolContext();
+  const folderKey = npsn || schoolId;
+  const f = this.files && this.files[0];
+  if (!f) return;
+  if (f.size > 2000000) {
+    alert("Ukuran kop maksimal 2 MB.");
+    this.value = "";
+    return;
+  }
+  logoFileObj = f;
+  const rd = new FileReader();
+  rd.onload = () => {
+    logoData = rd.result;
+    if (folderKey) localStorage.setItem(`LOCAL_LOGO_KOP_${folderKey}`, rd.result);
+    showLogo(logoData);
+  };
+  rd.readAsDataURL(f);
+});
+
+function showLogo(src) {
+  el("logoPreview").innerHTML = src && src.trim() !== "" ? `<img src="${src}" alt="Kop sekolah" onerror="this.src=''">` : "Belum ada kop sekolah.";
+  el("logoCetak").innerHTML = src && src.trim() !== "" ? `<img src="${src}" alt="Kop sekolah" onerror="this.src=''">` : "";
+}
+
+async function simpanPengaturan() {
+  const { npsn, schoolId } = resolveSchoolContext();
+  if (!npsn && !schoolId) {
+    el("statusSimpan").className = "status danger";
+    el("statusSimpan").textContent = "NPSN / sekolah_id belum terbaca.";
+    return;
+  }
+
+  const autoPeriod = computeAutoAcademicPeriod(new Date());
+  const schoolName = el("namaSekolahGlobal").value.trim();
+  const academicYear = autoPeriod.academicYear;
+  const semesterVal = autoPeriod.semester;
+  const principalName = el("namaKepala").value.trim();
+  const principalNip = el("nipKepala").value.trim();
+  const tempatTtd = el("tempatTtd").value.trim();
+  const isPlt = Boolean(el("statusPltKepsek") && el("statusPltKepsek").checked);
+
+  if (el("tahunAjaranGlobal")) el("tahunAjaranGlobal").value = academicYear;
+  if (el("semesterGlobal")) el("semesterGlobal").value = semesterVal;
+
+  el("statusSimpan").className = "status";
+  el("statusSimpan").textContent = "Menyimpan pengaturan ke Server...";
+
+  try {
+    const settingsArray = [
+      { npsn, sekolah_id: schoolId || null, kunci: "SCHOOL_NAME", nilai: schoolName },
+      { npsn, sekolah_id: schoolId || null, kunci: "ACADEMIC_YEAR", nilai: academicYear },
+      { npsn, sekolah_id: schoolId || null, kunci: "SEMESTER", nilai: semesterVal },
+      { npsn, sekolah_id: schoolId || null, kunci: "PRINCIPAL_NAME", nilai: principalName },
+      { npsn, sekolah_id: schoolId || null, kunci: "PRINCIPAL_NIP", nilai: principalNip },
+      { npsn, sekolah_id: schoolId || null, kunci: "TEMPAT_TTD", nilai: tempatTtd },
+      { npsn, sekolah_id: schoolId || null, kunci: "IS_PLT_KEPSEK", nilai: String(isPlt) }
+    ];
+
+    const { error: cfgErr } = await supabaseClient
+      .from("pengaturan")
+      .upsert(settingsArray, { onConflict: "npsn,kunci" });
+    if (cfgErr) throw cfgErr;
+
+    localStorage.setItem("SCHOOL_NAME", schoolName);
+    localStorage.setItem("ACADEMIC_YEAR", academicYear);
+    localStorage.setItem("SEMESTER", semesterVal);
+    localStorage.setItem("PRINCIPAL_NAME", principalName);
+    localStorage.setItem("PRINCIPAL_NIP", principalNip);
+    localStorage.setItem("TEMPAT_TTD", tempatTtd);
+    localStorage.setItem("IS_PLT_KEPSEK", String(isPlt));
+
+    const folderKey = npsn || schoolId;
+    if (logoFileObj && folderKey) {
+      try {
+        await supabaseClient.storage
+          .from("media-sekolah")
+          .upload(`${folderKey}/kop_sekolah.png`, logoFileObj, { upsert: true });
+      } catch (err) {}
+    }
+
+    el("statusSimpan").className = "status success";
+    el("statusSimpan").textContent = "Pengaturan laporan & Kop berhasil disimpan!";
+    renderIdentity({ namaKepala: principalName, nipKepala: principalNip, isPlt });
+  } catch (e) {
+    el("statusSimpan").className = "status danger";
+    el("statusSimpan").textContent = e.message;
+  }
+}
+
+function renderIdentity(d) {
+  const schoolName = (el("namaSekolahGlobal") && el("namaSekolahGlobal").value.trim()) || localStorage.getItem("SCHOOL_NAME") || "Sekolah";
+  const prefix = d && d.isPlt ? "Plt. Kepala" : "Kepala";
+  if (el("jabatanCetak")) el("jabatanCetak").textContent = `${prefix} ${schoolName},`;
+  el("kepalaCetak").textContent = (d && d.namaKepala) || "Nama Kepala Sekolah";
+  el("nipCetak").textContent = (d && d.nipKepala) || "-";
+}
+
+function pilihJenis(j) {
+  jenis = j;
+  document.querySelectorAll(".report-item").forEach((x) => x.classList.toggle("active", x.dataset.jenis === j));
+  el("tanggalBox").classList.toggle("hidden", j !== "HARIAN");
+  el("mulaiBox").classList.toggle("hidden", j !== "MINGGUAN");
+  el("selesaiBox").classList.toggle("hidden", j !== "MINGGUAN");
+  el("bulanBox").classList.toggle("hidden", j !== "BULANAN");
+  el("semesterBox").classList.toggle("hidden", j !== "SEMESTER");
+  el("judulLaporan").textContent = "LAPORAN ABSENSI " + j;
+}
+
+async function buatLaporan() {
+  const { npsn, schoolId } = resolveSchoolContext();
+  if (!npsn && !schoolId) {
+    alert("NPSN / sekolah_id belum terbaca.");
+    return;
+  }
+
+  el("loading").textContent = "Mengambil data laporan dari Server...";
+  const selectedClass = el("kelas").value;
+
+  try {
+    if (allStudentsList.length === 0) {
+      const stdData = await fetchStudentsForSchool(npsn, schoolId);
+      allStudentsList = (stdData || [])
+        .map((s) => ({
+          id_siswa: String(s.id_siswa || s.id || "").trim(),
+          nama: String(s.nama_lengkap || s.nama || "").trim(),
+          nisn: s.nisn || "-",
+          kelas: s.kelas || "",
+          active: isStudentActive(s)
+        }))
+        .filter((s) => s.active && s.id_siswa && s.nama)
+        .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+    }
+
+    let startDate = "", endDate = "", periodeLabel = "";
+    const autoPeriod = computeAutoAcademicPeriod(new Date());
+    const yearVal = el("tahun").value || String(new Date().getFullYear());
+    const taLabel = autoPeriod.academicYear;
+    const semLabel = autoPeriod.semester;
+
+    if (jenis === "HARIAN") {
+      startDate = el("tanggal").value;
+      endDate = el("tanggal").value;
+      periodeLabel = `${startDate} • T.A. ${taLabel} (${semLabel})`;
+    } else if (jenis === "MINGGUAN") {
+      startDate = el("tanggalMulai").value;
+      endDate = el("tanggalSelesai").value;
+      periodeLabel = `${startDate} s.d. ${endDate} • T.A. ${taLabel} (${semLabel})`;
+    } else if (jenis === "BULANAN") {
+      const monthVal = String(el("bulan").value).padStart(2, "0");
+      const lastDay = new Date(yearVal, monthVal, 0).getDate();
+      startDate = `${yearVal}-${monthVal}-01`;
+      endDate = `${yearVal}-${monthVal}-${lastDay}`;
+      const monthNames = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+      periodeLabel = `${monthNames[parseInt(monthVal, 10)]} ${yearVal} • T.A. ${taLabel} (${semLabel})`;
+    } else if (jenis === "SEMESTER") {
+      const semVal = el("semester").value;
+      if (semVal === "1") {
+        startDate = `${yearVal}-07-01`;
+        endDate = `${yearVal}-12-31`;
+        periodeLabel = `Semester 1 (Ganjil) ${yearVal} • T.A. ${taLabel}`;
+      } else {
+        startDate = `${yearVal}-01-01`;
+        endDate = `${yearVal}-06-30`;
+        periodeLabel = `Semester 2 (Genap) ${yearVal} • T.A. ${taLabel}`;
+      }
+    } else if (jenis === "TAHUNAN") {
+      startDate = `${yearVal}-01-01`;
+      endDate = `${yearVal}-12-31`;
+      periodeLabel = `Tahun ${yearVal} • T.A. ${taLabel} (${semLabel})`;
+    }
+
+    let attQuery = supabaseClient
+      .from("absensi_harian")
+      .select("*")
+      .gte("tanggal", startDate)
+      .lte("tanggal", endDate);
+
+    attQuery = npsn ? attQuery.eq("npsn", npsn) : attQuery.eq("sekolah_id", schoolId);
+    const { data: attData, error: attErr } = await attQuery;
+    if (attErr) throw attErr;
+
+    const targetStudents = allStudentsList.filter((s) => !selectedClass || s.kelas === selectedClass);
+    const attList = attData || [];
+
+    const studentStats = {};
+    targetStudents.forEach((s) => {
+      studentStats[s.id_siswa] = {
+        ...s,
+        hadir: 0,
+        terlambat: 0,
+        bolos: 0,
+        alpa: 0,
+        sakit: 0,
+        izin: 0,
+        kegiatan: 0,
+        totalRekam: 0
+      };
+    });
+
+    let sumHadir = 0, sumTerlambat = 0, sumBolos = 0, sumAlpa = 0, sumSakit = 0, sumIzin = 0;
+
+    attList.forEach((row) => {
+      const sid = String(row.id_siswa || "").trim();
+      if (!studentStats[sid]) return;
+
+      const stRaw = String(row.status || row.status_pagi || row.keterangan || "").toLowerCase();
+      studentStats[sid].totalRekam += 1;
+
+      if (stRaw.includes("terlambat")) {
+        studentStats[sid].terlambat += 1;
+        sumTerlambat += 1;
+      } else if (stRaw.includes("bolos")) {
+        studentStats[sid].bolos += 1;
+        sumBolos += 1;
+      } else if (stRaw.includes("alpa") || stRaw.includes("alpha")) {
+        studentStats[sid].alpa += 1;
+        sumAlpa += 1;
+      } else if (stRaw.includes("sakit")) {
+        studentStats[sid].sakit += 1;
+        sumSakit += 1;
+      } else if (stRaw.includes("izin")) {
+        studentStats[sid].izin += 1;
+        sumIzin += 1;
+      } else if (stRaw.includes("kegiatan")) {
+        studentStats[sid].kegiatan += 1;
+        sumHadir += 1;
+      } else {
+        studentStats[sid].hadir += 1;
+        sumHadir += 1;
+      }
+    });
+
+    const rowsArray = Object.values(studentStats);
+    const totalSemua = sumHadir + sumTerlambat + sumBolos + sumAlpa + sumSakit + sumIzin;
+    const persenHadir = totalSemua > 0 ? ((sumHadir + sumTerlambat) / totalSemua) * 100 : 0;
+
+    el("kHadir").textContent = fmt(sumHadir);
+    el("kTerlambat").textContent = fmt(sumTerlambat);
+    el("kBolos").textContent = fmt(sumBolos);
+    el("kAlpa").textContent = fmt(sumAlpa);
+    el("kSakit").textContent = fmt(sumSakit);
+    el("kIzin").textContent = fmt(sumIzin);
+    el("kPersen").textContent = pct(persenHadir);
+
+    el("filterCetak").textContent = `Kelas: ${selectedClass || "Semua Kelas"}`;
+    el("periodeCetak").textContent = periodeLabel;
+
+    el("thead").innerHTML = `
+      <tr>
+        <th style="width:36px">No</th>
+        <th>NISN</th>
+        <th>Nama Siswa</th>
+        <th>Kelas</th>
+        <th style="text-align:center">Hadir</th>
+        <th style="text-align:center">Terlambat</th>
+        <th style="text-align:center">Bolos</th>
+        <th style="text-align:center">Alpa</th>
+        <th style="text-align:center">Sakit</th>
+        <th style="text-align:center">Izin</th>
+        <th style="text-align:center">% Kehadiran</th>
+      </tr>
+    `;
+
+    if (rowsArray.length === 0) {
+      el("tbody").innerHTML = `<tr><td colspan="11" class="empty">Tidak ada data siswa untuk filter ini.</td></tr>`;
+    } else {
+      el("tbody").innerHTML = rowsArray.map((r, idx) => {
+        const jml = r.hadir + r.terlambat + r.bolos + r.alpa + r.sakit + r.izin + r.kegiatan;
+        const pSiswa = jml > 0 ? (((r.hadir + r.terlambat + r.kegiatan) / jml) * 100) : 0;
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${esc(r.nisn)}</td>
+            <td><b>${esc(r.nama)}</b></td>
+            <td>${esc(r.kelas)}</td>
+            <td style="text-align:center">${fmt(r.hadir + r.kegiatan)}</td>
+            <td style="text-align:center">${fmt(r.terlambat)}</td>
+            <td style="text-align:center">${fmt(r.bolos)}</td>
+            <td style="text-align:center">${fmt(r.alpa)}</td>
+            <td style="text-align:center">${fmt(r.sakit)}</td>
+            <td style="text-align:center">${fmt(r.izin)}</td>
+            <td style="text-align:center"><b>${pct(pSiswa)}</b></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    const tempat = el("tempatTtd").value.trim() || "Wangi-Wangi";
+    el("tempatCetak").textContent = tempat;
+    el("tanggalCetak").textContent = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+    renderIdentity({
+      namaKepala: el("namaKepala").value.trim(),
+      nipKepala: el("nipKepala").value.trim(),
+      isPlt: Boolean(el("statusPltKepsek") && el("statusPltKepsek").checked)
+    });
+
+    el("loading").className = "status success";
+    el("loading").textContent = `Laporan berhasil dibuat (${rowsArray.length} siswa).`;
+  } catch (e) {
+    console.error("Gagal membuat laporan:", e);
+    el("loading").className = "status danger";
+    el("loading").textContent = "Gagal membuat laporan: " + e.message;
+  }
+}
+
+function resetForm() {
+  el("kelas").value = "";
+  el("tanggal").value = today();
+  el("tanggalMulai").value = today();
+  el("tanggalSelesai").value = today();
+  el("bulan").value = String(new Date().getMonth() + 1);
+  el("tbody").innerHTML = `<tr><td colspan="11" class="empty">Belum ada laporan. Silakan pilih periode lalu klik Tampilkan Laporan.</td></tr>`;
+  el("loading").textContent = "";
+}
+
+function cetak() {
+  syncPltPreview();
+  window.print();
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  loadSettings();
+});
+</script>
+</body>
+</html>
