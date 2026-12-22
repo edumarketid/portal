@@ -1,3 +1,249 @@
+function getScannerNpsnSafe() {
+  if (typeof getTLNpsnSafe === "function") {
+    const val = String(getTLNpsnSafe() || "").trim();
+    if (val) return val;
+  }
+  if (typeof ACTIVE_NPSN === "string" && ACTIVE_NPSN.trim()) {
+    return ACTIVE_NPSN.trim();
+  }
+  return String(
+    localStorage.getItem("SCHOOL_NPSN") ||
+    localStorage.getItem("EDUMARKET_NPSN") ||
+    ""
+  ).trim();
+}
+
+function getScannerSchoolIdSafe() {
+  if (typeof getTLSchoolIdSafe === "function") {
+    const val = getTLSchoolIdSafe();
+    if (val) return val;
+  }
+  if (typeof ACTIVE_SCHOOL_ID === "string" && ACTIVE_SCHOOL_ID.trim()) {
+    return ACTIVE_SCHOOL_ID.trim();
+  }
+  const fromStorage = String(
+    localStorage.getItem("SCHOOL_ID") ||
+    localStorage.getItem("EDUMARKET_SCHOOL_ID") ||
+    ""
+  ).trim();
+  return fromStorage || null;
+}
+
+function normalizeScannerDateStr(val) {
+  if (!val) return "";
+  if (typeof formatCleanDateLocal === "function") {
+    const cleaned = formatCleanDateLocal(val);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(cleaned || ""))) return String(cleaned);
+  }
+  const raw = String(val).trim();
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : raw;
+}
+
+function getScannerTodayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+async function syncServerHolidayDatesSafe(options = {}) {
+  const forceRefresh = Boolean(options && options.force);
+  const npsn = getScannerNpsnSafe();
+  const schoolId = getScannerSchoolIdSafe();
+  const cacheKey = `SERVER_HOLIDAYS_${npsn || "default"}`;
+  const schoolCacheKey = `SCHOOL_HOLIDAYS_${npsn || "default"}`;
+
+  const normalizeRows = (rows) => {
+    if (!Array.isArray(rows)) return [];
+    const map = new Map();
+
+    rows.forEach((row) => {
+      if (!row || typeof row !== "object") return;
+      const rowNpsn = String(row.npsn || "").trim();
+      if (npsn && rowNpsn && rowNpsn !== npsn) return;
+
+      const tanggal = normalizeScannerDateStr(row.tanggal || row.TANGGAL || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return;
+
+      const keterangan = String(
+        row.keterangan_libur || row.KETERANGAN_LIBUR || row.keterangan || "Hari Libur Sekolah"
+      ).trim();
+
+      map.set(tanggal, {
+        npsn: rowNpsn || npsn || "",
+        sekolah_id: row.sekolah_id || schoolId,
+        tanggal,
+        keterangan_libur: keterangan || "Hari Libur Sekolah"
+      });
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  };
+
+  if (navigator.onLine && npsn && typeof supabaseClient !== "undefined" && supabaseClient) {
+    try {
+      const { data, error } = await supabaseClient
+        .from("hari_libur")
+        .select("npsn, sekolah_id, tanggal, keterangan_libur")
+        .eq("npsn", npsn)
+        .order("tanggal", { ascending: true });
+
+      if (!error && Array.isArray(data)) {
+        const filteredBySchool = schoolId
+          ? data.filter((r) => !r.sekolah_id || String(r.sekolah_id) === String(schoolId))
+          : data;
+
+        const normalized = normalizeRows(filteredBySchool);
+        window.serverHolidays = normalized;
+        window.holidayDates = normalized;
+
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(normalized));
+          localStorage.setItem(schoolCacheKey, JSON.stringify(normalized));
+        } catch (_) {}
+
+        return normalized;
+      }
+
+      if (error) {
+        console.warn("Gagal sinkronisasi hari_libur dari server:", error.message);
+      }
+    } catch (err) {
+      console.warn("Error jaringan saat sinkronisasi hari_libur:", err);
+    }
+  }
+
+  if (!forceRefresh) {
+    for (const key of [cacheKey, schoolCacheKey]) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const normalized = normalizeRows(JSON.parse(raw));
+        if (normalized.length > 0 || key === cacheKey) {
+          window.serverHolidays = normalized;
+          window.holidayDates = normalized;
+          return normalized;
+        }
+      } catch (_) {}
+    }
+  }
+
+  window.serverHolidays = [];
+  window.holidayDates = [];
+  return [];
+}
+
+function getScannerHolidayInfo(dateStr) {
+  const cleanDate = normalizeScannerDateStr(dateStr);
+  if (!cleanDate) return { isHoliday: false, label: "", isSunday: false };
+
+  const dt = new Date(`${cleanDate}T00:00:00`);
+  const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
+  const npsn = getScannerNpsnSafe();
+
+  const globalLists = [
+    typeof serverHolidays !== "undefined" ? serverHolidays : null,
+    typeof holidayDates !== "undefined" ? holidayDates : null,
+    typeof HOLIDAY_DATES !== "undefined" ? HOLIDAY_DATES : null,
+    typeof cachedHolidays !== "undefined" ? cachedHolidays : null
+  ].filter(Array.isArray);
+
+  const storageKeys = [
+    npsn ? `SERVER_HOLIDAYS_${npsn}` : "",
+    npsn ? `SCHOOL_HOLIDAYS_${npsn}` : "",
+    npsn ? `HOLIDAY_DATES_${npsn}` : ""
+  ].filter(Boolean);
+
+  const sources = [...globalLists];
+  storageKeys.forEach((key) => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) sources.push(parsed);
+    } catch (_) {}
+  });
+
+  for (const list of sources) {
+    for (const item of list) {
+      if (!item) continue;
+
+      if (typeof item === "string") {
+        if (normalizeScannerDateStr(item) === cleanDate) {
+          return { isHoliday: true, label: "Hari Libur Sekolah", isSunday };
+        }
+        continue;
+      }
+
+      if (typeof item === "object") {
+        const itemNpsn = String(item.npsn || "").trim();
+        if (npsn && itemNpsn && itemNpsn !== npsn) continue;
+
+        const start = normalizeScannerDateStr(
+          item.tanggal || item.TANGGAL || item.tanggal_mulai || item.tgl_mulai || item.start_date || ""
+        );
+        const end = normalizeScannerDateStr(
+          item.tanggal_selesai || item.tgl_selesai || item.end_date || start
+        );
+
+        if (start && cleanDate >= start && cleanDate <= (end || start)) {
+          const label = String(
+            item.keterangan_libur || item.KETERANGAN_LIBUR || item.keterangan || item.nama || "Hari Libur Sekolah"
+          ).trim();
+          return { isHoliday: true, label: label || "Hari Libur Sekolah", isSunday };
+        }
+      }
+    }
+  }
+
+  if (typeof isHolidayDate === "function") {
+    try {
+      if (isHolidayDate(cleanDate)) {
+        return { isHoliday: true, label: "Hari Libur Sekolah", isSunday };
+      }
+    } catch (_) {}
+  }
+
+  if (isSunday) {
+    return { isHoliday: true, label: "Hari Minggu (Libur)", isSunday: true };
+  }
+
+  return { isHoliday: false, label: "", isSunday: false };
+}
+
+function renderScannerHolidayBanner(dateStr, holidayInfo) {
+  const placeholder = document.getElementById("camera-off-placeholder");
+  const frameBox = document.getElementById("scan-frame-box");
+  if (frameBox) frameBox.classList.add("hidden");
+  if (!placeholder) return;
+
+  placeholder.classList.remove("hidden");
+  const safeDate = normalizeScannerDateStr(dateStr) || getScannerTodayStr();
+  const safeLabel = String((holidayInfo && holidayInfo.label) || "Hari Libur Sekolah");
+
+  placeholder.innerHTML = `
+    <div class="w-full h-full flex flex-col items-center justify-center px-4 py-6 text-center bg-amber-950/90 text-amber-100 rounded-2xl border border-amber-500/40 space-y-2">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 font-black text-xs tracking-wide shadow">
+        <i class="fa-solid fa-calendar-xmark"></i> LIBUR
+      </div>
+      <p class="font-extrabold text-sm text-white">${safeLabel}</p>
+      <p class="text-[11px] text-amber-200/90">Tanggal: <b>${safeDate}</b></p>
+      <p class="text-[10px] text-amber-200/75 max-w-xs">Kamera presensi dinonaktifkan otomatis selama hari libur aktif.</p>
+    </div>
+  `;
+}
+
+function restoreScannerDefaultPlaceholder() {
+  const placeholder = document.getElementById("camera-off-placeholder");
+  if (!placeholder) return;
+  placeholder.innerHTML = `
+    <div class="text-center space-y-2 text-gray-400">
+      <i class="fa-solid fa-camera-slash text-3xl"></i>
+      <p class="text-xs font-bold">Kamera belum aktif</p>
+      <p class="text-[10px]">Tekan tombol Nyalakan Kamera untuk memindai QR siswa.</p>
+    </div>
+  `;
+}
+
 function toggleScanSessionMode() {
   currentScanSession = currentScanSession === "PAGI" ? "SIANG" : "PAGI";
   refreshRealtimeSessionUI();
@@ -24,15 +270,34 @@ function changeCameraFacing(facingMode) {
 }
 
 async function initScanner() {
+  await syncServerHolidayDatesSafe();
+
+  const activeDateStr = (typeof isManualTimeMode !== "undefined" && isManualTimeMode && customScanDateOverride)
+    ? normalizeScannerDateStr(customScanDateOverride)
+    : getScannerTodayStr();
+
+  const holidayInfo = getScannerHolidayInfo(activeDateStr);
+  if (holidayInfo.isHoliday) {
+    await stopCamera();
+    renderScannerHolidayBanner(activeDateStr, holidayInfo);
+    return;
+  }
+
+  restoreScannerDefaultPlaceholder();
+
   if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
-  document.getElementById("camera-off-placeholder").classList.add("hidden");
-  document.getElementById("scan-frame-box").classList.remove("hidden");
+  const placeholder = document.getElementById("camera-off-placeholder");
+  const frameBox = document.getElementById("scan-frame-box");
+  if (placeholder) placeholder.classList.add("hidden");
+  if (frameBox) frameBox.classList.remove("hidden");
   isProcessingScan = false;
+
   if (!isCameraActive) {
     try {
       await html5QrCode.start({ facingMode: activeCameraFacingMode }, { fps: 15, qrbox: 250 }, onScanSuccess);
       isCameraActive = true;
-      document.getElementById("btn-camera-text").innerText = "Matikan Kamera";
+      const btnText = document.getElementById("btn-camera-text");
+      if (btnText) btnText.innerText = "Matikan Kamera";
     } catch (err) {
       console.error("Gagal memulai kamera:", err);
     }
@@ -46,9 +311,13 @@ async function stopCamera() {
     } catch (e) {}
   }
   isCameraActive = false;
-  document.getElementById("btn-camera-text").innerText = "Nyalakan Kamera";
-  document.getElementById("camera-off-placeholder").classList.remove("hidden");
-  document.getElementById("scan-frame-box").classList.add("hidden");
+  const btnText = document.getElementById("btn-camera-text");
+  if (btnText) btnText.innerText = "Nyalakan Kamera";
+  restoreScannerDefaultPlaceholder();
+  const placeholder = document.getElementById("camera-off-placeholder");
+  const frameBox = document.getElementById("scan-frame-box");
+  if (placeholder) placeholder.classList.remove("hidden");
+  if (frameBox) frameBox.classList.add("hidden");
 }
 
 function toggleCameraState() {
@@ -121,9 +390,18 @@ async function onScanSuccess(text) {
   let timeStr = padZeroTime(nowDateObj.toTimeString().split(" ")[0].substring(0, 5));
 
   if (isManualTimeMode && customScanDateOverride && customScanTimeOverride) {
-    dateStr = customScanDateOverride;
+    dateStr = normalizeScannerDateStr(customScanDateOverride);
     timeStr = customScanTimeOverride;
     nowDateObj = new Date(dateStr + "T00:00:00");
+  }
+
+  const holidayInfo = getScannerHolidayInfo(dateStr);
+  if (holidayInfo.isHoliday) {
+    alert(`Presensi Ditolak! Tanggal ${dateStr} adalah LIBUR (${holidayInfo.label}).`);
+    await stopCamera();
+    renderScannerHolidayBanner(dateStr, holidayInfo);
+    setTimeout(() => { isProcessingScan = false; }, 1500);
+    return;
   }
 
   const timeConfig = getTodayTimeConfig(nowDateObj);
@@ -158,12 +436,8 @@ async function onScanSuccess(text) {
     }
   }
 
-  const npsn = (typeof ACTIVE_NPSN === "string" && ACTIVE_NPSN.trim())
-    ? ACTIVE_NPSN.trim()
-    : (localStorage.getItem("SCHOOL_NPSN") || localStorage.getItem("EDUMARKET_NPSN") || "").trim();
-  const schoolId = (typeof ACTIVE_SCHOOL_ID === "string" && ACTIVE_SCHOOL_ID.trim())
-    ? ACTIVE_SCHOOL_ID.trim()
-    : (localStorage.getItem("SCHOOL_ID") || localStorage.getItem("EDUMARKET_SCHOOL_ID") || null);
+  const npsn = getScannerNpsnSafe();
+  const schoolId = getScannerSchoolIdSafe();
 
   const tx = db.transaction("students", "readonly");
   tx.objectStore("students").getAll().onsuccess = async (e) => {
@@ -262,3 +536,7 @@ async function onScanSuccess(text) {
     }
   };
 }
+
+window.syncServerHolidayDatesSafe = syncServerHolidayDatesSafe;
+window.getScannerHolidayInfo = getScannerHolidayInfo;
+window.renderScannerHolidayBanner = renderScannerHolidayBanner;
