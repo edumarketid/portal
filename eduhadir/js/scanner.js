@@ -45,6 +45,23 @@ function getScannerTodayStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+async function triggerFinalizationBackupSafe() {
+  try {
+    if (typeof window.checkAndFinalizeAttendanceAfterCutoff === "function") {
+      await window.checkAndFinalizeAttendanceAfterCutoff();
+    }
+  } catch (_) {}
+}
+
+async function syncQueueAndFinalizeSafe() {
+  if (typeof syncQueueToGAS === "function") {
+    try {
+      await Promise.resolve(syncQueueToGAS());
+    } catch (_) {}
+  }
+  await triggerFinalizationBackupSafe();
+}
+
 async function syncServerHolidayDatesSafe(options = {}) {
   const forceRefresh = Boolean(options && options.force);
   const npsn = getScannerNpsnSafe();
@@ -79,6 +96,8 @@ async function syncServerHolidayDatesSafe(options = {}) {
     return Array.from(map.values()).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
   };
 
+  let result = [];
+
   if (navigator.onLine && npsn && typeof supabaseClient !== "undefined" && supabaseClient) {
     try {
       const { data, error } = await supabaseClient
@@ -92,16 +111,17 @@ async function syncServerHolidayDatesSafe(options = {}) {
           ? data.filter((r) => !r.sekolah_id || String(r.sekolah_id) === String(schoolId))
           : data;
 
-        const normalized = normalizeRows(filteredBySchool);
-        window.serverHolidays = normalized;
-        window.holidayDates = normalized;
+        result = normalizeRows(filteredBySchool);
+        window.serverHolidays = result;
+        window.holidayDates = result;
 
         try {
-          localStorage.setItem(cacheKey, JSON.stringify(normalized));
-          localStorage.setItem(schoolCacheKey, JSON.stringify(normalized));
+          localStorage.setItem(cacheKey, JSON.stringify(result));
+          localStorage.setItem(schoolCacheKey, JSON.stringify(result));
         } catch (_) {}
 
-        return normalized;
+        syncHolidaySessionBannerSafe();
+        return result;
       }
 
       if (error) {
@@ -117,11 +137,12 @@ async function syncServerHolidayDatesSafe(options = {}) {
       try {
         const raw = localStorage.getItem(key);
         if (!raw) continue;
-        const normalized = normalizeRows(JSON.parse(raw));
-        if (normalized.length > 0 || key === cacheKey) {
-          window.serverHolidays = normalized;
-          window.holidayDates = normalized;
-          return normalized;
+        result = normalizeRows(JSON.parse(raw));
+        if (result.length > 0 || key === cacheKey) {
+          window.serverHolidays = result;
+          window.holidayDates = result;
+          syncHolidaySessionBannerSafe();
+          return result;
         }
       } catch (_) {}
     }
@@ -129,6 +150,7 @@ async function syncServerHolidayDatesSafe(options = {}) {
 
   window.serverHolidays = [];
   window.holidayDates = [];
+  syncHolidaySessionBannerSafe();
   return [];
 }
 
@@ -520,7 +542,9 @@ async function onScanSuccess(text) {
       ));
       fetchedTodayAttendance.push(record);
 
-      if (navigator.onLine) syncQueueToGAS();
+      if (navigator.onLine) {
+        syncQueueAndFinalizeSafe();
+      }
 
       document.getElementById("res-nama").innerText = student.nama;
       document.getElementById("res-nisn").innerText = student.nisn || "-";
@@ -602,6 +626,7 @@ function findScannerStatusBannerElements() {
 
   scanTargets.forEach((root) => {
     root.querySelectorAll("span, div, p, small, button, badge").forEach((el) => {
+      if (el.id === "camera-off-placeholder" || el.closest("#camera-off-placeholder")) return;
       if (el.id === "btn-camera-text" || el.closest("button")?.id === "btn-camera-toggle") return;
       const txt = String(el.textContent || "").trim().toLowerCase();
       if (labels.includes(txt) && el.querySelectorAll("span, div, p, button").length === 0) {
@@ -672,31 +697,13 @@ function wrapRefreshRealtimeSessionUISafe() {
   } catch (_) {}
 }
 
-function wrapSyncServerHolidayDatesSafe() {
-  try {
-    if (typeof window.syncServerHolidayDatesSafe !== "function") return;
-    if (window.syncServerHolidayDatesSafe.__bannerWrapped) return;
-
-    const originalSync = window.syncServerHolidayDatesSafe;
-    const wrappedSync = async function (...args) {
-      const result = await originalSync.apply(this, args);
-      syncHolidaySessionBannerSafe();
-      return result;
-    };
-    wrappedSync.__bannerWrapped = true;
-    window.syncServerHolidayDatesSafe = wrappedSync;
-  } catch (_) {}
-}
-
 function initHolidayBannerObserverSafe() {
   wrapRefreshRealtimeSessionUISafe();
-  wrapSyncServerHolidayDatesSafe();
   syncHolidaySessionBannerSafe();
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {
       wrapRefreshRealtimeSessionUISafe();
-      wrapSyncServerHolidayDatesSafe();
       syncHolidaySessionBannerSafe();
     });
   }
