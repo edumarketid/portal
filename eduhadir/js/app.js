@@ -1215,18 +1215,20 @@ function addOneSecondToHHMM(hhmm) {
 
 async function checkAndFinalizeAttendanceAfterCutoff() {
   if (window.__finalisasiAbsensiRunning) return null;
-  if (!isSchoolPinVerifiedForSession()) return null;
+  if (typeof isSchoolPinVerifiedForSession === "function" && !isSchoolPinVerifiedForSession()) {
+    return null;
+  }
 
-  const npsn = getCurrentNpsn();
+  const npsn = typeof getCurrentNpsn === "function" ? String(getCurrentNpsn() || "").trim() : "";
   if (!npsn || !navigator.onLine || typeof supabaseClient === "undefined" || !supabaseClient) {
     return null;
   }
 
   const { dateStr, timeStr, dtWita } = getWitaDateAndTimeParts(new Date());
-  if (Number.isNaN(dtWita.getTime()) || dtWita.getDay() === 0) return null;
+  if (!dtWita || Number.isNaN(dtWita.getTime()) || dtWita.getDay() === 0) return null;
 
-  const config = getTodayTimeConfig(dtWita);
-  if (!config.active) return null;
+  const config = typeof getTodayTimeConfig === "function" ? getTodayTimeConfig(dtWita) : null;
+  if (!config || !config.active || !config.sLimit) return null;
 
   const cutoffTime = addOneSecondToHHMM(config.sLimit);
   if (timeStr < cutoffTime) return null;
@@ -1234,10 +1236,16 @@ async function checkAndFinalizeAttendanceAfterCutoff() {
   const guardKey = `FINALIZED_ABSENSI_${npsn}_${dateStr}`;
   if (localStorage.getItem(guardKey) === "1") return null;
 
+  // Jeda 15 menit jika percobaan sebelumnya gagal (mencegah spam 400 di Console)
+  const failKey = `FINALIZED_FAIL_${npsn}_${dateStr}`;
+  const lastFail = Number(localStorage.getItem(failKey) || 0);
+  if (lastFail && Date.now() - lastFail < 15 * 60 * 1000) return null;
+
   if (typeof getScannerHolidayInfo === "function") {
     const info = getScannerHolidayInfo(dateStr);
     if (info && info.isHoliday) {
       localStorage.setItem(guardKey, "1");
+      localStorage.removeItem(failKey);
       return { ok: true, skipped: true, reason: "HARI_LIBUR" };
     }
   }
@@ -1249,14 +1257,17 @@ async function checkAndFinalizeAttendanceAfterCutoff() {
       p_tanggal: dateStr
     });
 
-    if (error) {
-      console.warn("Gagal finalisasi_absensi_harian:", error.message);
+    if (error || (data && data.ok === false)) {
+      localStorage.setItem(failKey, String(Date.now()));
+      console.warn("Gagal finalisasi_absensi_harian:", error?.message || data?.error || "RPC ok:false");
       return null;
     }
 
+    localStorage.removeItem(failKey);
     localStorage.setItem(guardKey, "1");
     return data;
   } catch (err) {
+    localStorage.setItem(failKey, String(Date.now()));
     console.warn("Error jaringan saat finalisasi_absensi_harian:", err);
     return null;
   } finally {
