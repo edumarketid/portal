@@ -72,6 +72,17 @@
     return String(val || "").trim().toUpperCase();
   }
 
+  function parseRecordTimestampSafe(rec) {
+    if (!rec || typeof rec !== "object") return 0;
+    if (typeof rec.timestamp === "number" && Number.isFinite(rec.timestamp)) {
+      return rec.timestamp;
+    }
+    const raw = rec.updated_at || rec.created_at || rec.timestamp;
+    if (!raw) return 0;
+    const parsed = Date.parse(String(raw));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
   function computeMonitoringStatusAkhir(statusPagi, statusSiang, jamSiang = "", fallback = "") {
     const p = normalizeStatusUpper(statusPagi);
     const s = normalizeStatusUpper(statusSiang);
@@ -79,13 +90,14 @@
     const hasJamSiang = Boolean(String(jamSiang || "").trim());
 
     if (s === "HADIR") return "HADIR";
-    if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || s === "BELUM" || s === "" || !hasJamSiang) && f === "BOLOS") {
+    if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || (f === "ALPA" && !hasJamSiang))) {
       return "BOLOS";
     }
-    if (p === "IZIN" && (s === "IZIN" || s === "")) return "IZIN";
-    if (p === "SAKIT" && (s === "SAKIT" || s === "")) return "SAKIT";
-    if ((p === "KEGIATAN" || p === "KEG") && (s === "KEGIATAN" || s === "KEG" || s === "")) return "KEGIATAN";
-    if (p === "ALPA" && (s === "ALPA" || s === "BELUM" || s === "")) return "ALPA";
+    if (p === "TERLAMBAT" && (!s || s === "BELUM")) return "TERLAMBAT";
+    if (p === "IZIN" || s === "IZIN") return "IZIN";
+    if (p === "SAKIT" || s === "SAKIT") return "SAKIT";
+    if (p === "KEGIATAN" || p === "KEG" || s === "KEGIATAN" || s === "KEG") return "KEGIATAN";
+    if (f === "BOLOS") return "BOLOS";
     return f || s || p || "ALPA";
   }
 
@@ -103,7 +115,7 @@
       try {
         let query = supabaseClient
           .from("absensi_harian")
-          .select("log_id, tanggal, id_siswa, siswa_id, nama, kelas, jam_pagi, status_pagi, jam_siang, status_siang, status_akhir, status_kehadiran, npsn, sekolah_id")
+          .select("log_id, tanggal, id_siswa, siswa_id, nama, kelas, jam_pagi, status_pagi, jam_siang, status_siang, status_akhir, status_kehadiran, npsn, sekolah_id, updated_at")
           .eq("tanggal", targetDate);
 
         query = activeNpsn
@@ -138,11 +150,24 @@
     merged.forEach((r) => {
       const idS = normalizeStatusUpper(r.id_siswa || r.siswa_id);
       if (!idS) return;
-      dedup.set(idS, {
+
+      const candidate = {
         ...r,
         id_siswa: idS,
         tanggal: targetDate
-      });
+      };
+
+      const prev = dedup.get(idS);
+      if (!prev) {
+        dedup.set(idS, candidate);
+        return;
+      }
+
+      const prevTs = parseRecordTimestampSafe(prev);
+      const candTs = parseRecordTimestampSafe(candidate);
+      if (candTs >= prevTs) {
+        dedup.set(idS, candidate);
+      }
     });
 
     return Array.from(dedup.values());
@@ -174,45 +199,46 @@
     }
 
     const totalStd = activeStudents.length;
-    let countHadir = 0;
+    let countHadirStrict = 0;
+    let countTerhitungMasuk = 0;
     let countTerlambat = 0; // Tindak lanjut (status_pagi)
     let countBolos = 0;     // Tindak lanjut (status_akhir)
     let countIzin = 0;
     let countSakit = 0;
     let countKegiatan = 0;
+    let countAlpa = 0;
 
     activeStudents.forEach((std) => {
       const rec = recordByStudentId.get(normalizeStatusUpper(std.id_siswa));
-      if (!rec) return;
+      if (!rec) {
+        countAlpa++;
+        return;
+      }
 
       const stPagi = normalizeStatusUpper(rec.status_pagi);
       const stSiang = normalizeStatusUpper(rec.status_siang);
       const stAkhir = normalizeStatusUpper(rec.status_akhir || rec.status_kehadiran || rec.status_presensi);
 
-      // HADIR sebagai dasar pengurang ALPA
+      if (stPagi === "TERLAMBAT") countTerlambat++;
+      if (stAkhir === "BOLOS") countBolos++;
+
       if (stAkhir === "HADIR" || stSiang === "HADIR") {
-        countHadir++;
-      }
-
-      // Indikasi Tindak Lanjut (tidak mengurangi ALPA)
-      if (stPagi === "TERLAMBAT") {
-        countTerlambat++;
-      }
-      if (stAkhir === "BOLOS") {
-        countBolos++;
-      }
-
-      // Kategori non-hadir lain
-      if (stAkhir !== "HADIR" && stSiang !== "HADIR") {
-        if (stAkhir === "IZIN") countIzin++;
-        else if (stAkhir === "SAKIT") countSakit++;
-        else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") countKegiatan++;
+        countHadirStrict++;
+        countTerhitungMasuk++;
+      } else if (stAkhir === "TERLAMBAT" || stAkhir === "BOLOS") {
+        countTerhitungMasuk++;
+      } else if (stAkhir === "IZIN") {
+        countIzin++;
+      } else if (stAkhir === "SAKIT") {
+        countSakit++;
+      } else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") {
+        countKegiatan++;
+      } else {
+        countAlpa++;
       }
     });
 
-    // Rumus ALPA: Total Siswa Aktif - HADIR (TERLAMBAT & BOLOS tidak mengurangi ALPA)
-    const countAlpa = Math.max(0, totalStd - countHadir);
-    const pctHadir = totalStd > 0 ? Math.round((countHadir / totalStd) * 100) : 0;
+    const pctHadir = totalStd > 0 ? Math.round((countHadirStrict / totalStd) * 100) : 0;
 
     const setElText = (id, val) => {
       const el = document.getElementById(id);
@@ -220,10 +246,10 @@
     };
 
     setElText("dash-pct-total", `${pctHadir}%`);
-    setElText("dash-pct-sub", `${countHadir} dari ${totalStd} Siswa Hadir`);
+    setElText("dash-pct-sub", `${countHadirStrict} dari ${totalStd} Siswa Hadir`);
     setElText("dash-pct-hadir", `${pctHadir}%`);
-    setElText("dash-summary-hadir", `${countHadir} dari ${totalStd} Siswa Hadir`);
-    setElText("dash-count-hadir", countHadir);
+    setElText("dash-summary-hadir", `${countHadirStrict} dari ${totalStd} Siswa Hadir`);
+    setElText("dash-count-hadir", countHadirStrict);
     setElText("dash-count-terlambat", countTerlambat);
     setElText("dash-count-alpa", countAlpa);
     setElText("dash-count-bolos", countBolos);
@@ -380,7 +406,11 @@
     const timeConfig = getTodayTimeConfig(dateObj);
     const now = new Date();
     const nowStr = padZeroTime(now.toTimeString().split(" ")[0]);
-    const isPastSiangLimit = targetDate < realTodayStr || (targetDate === realTodayStr && nowStr >= timeConfig.sLimit + ":01");
+    const sLimitBase = String(timeConfig.sLimit || "13:45").slice(0, 5);
+    const nowHHMM = String(nowStr || "").slice(0, 5);
+    const isPastSiangLimit =
+      targetDate < realTodayStr ||
+      (targetDate === realTodayStr && nowHHMM > sLimitBase);
 
     classStudents.forEach((std) => {
       const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
@@ -409,7 +439,6 @@
       else if (evalStatus === "IZIN") izin++;
       else if (evalStatus === "KEGIATAN") kegiatan++;
 
-      // Filter tindak lanjut: TERLAMBAT dari status_pagi; BOLOS & ALPA dari status_akhir
       let matchStatus = selectedStatusFilter === "ALL";
       if (!matchStatus) {
         if (selectedStatusFilter === "TERLAMBAT") matchStatus = stPagi === "TERLAMBAT";
