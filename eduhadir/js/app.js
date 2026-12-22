@@ -1173,6 +1173,90 @@ function autoDetectOrSyncSessionMode(timeStr, targetDateObj) {
   }
 }
 
+function getWitaDateAndTimeParts(dateObj = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Makassar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  }).formatToParts(dateObj);
+
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const dateStr = `${map.year}-${map.month}-${map.day}`;
+  const timeStr = `${map.hour}:${map.minute}:${map.second}`;
+  const dtWita = new Date(`${dateStr}T${timeStr}+08:00`);
+  return { dateStr, timeStr, dtWita };
+}
+
+function addOneSecondToHHMM(hhmm) {
+  const clean = padZeroTime(hhmm || "13:45");
+  const [hStr, mStr] = clean.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return "13:45:01";
+  const totalSec = h * 3600 + m * 60 + 1;
+  const clamped = Math.min(totalSec, 23 * 3600 + 59 * 59);
+  const outH = String(Math.floor(clamped / 3600)).padStart(2, "0");
+  const outM = String(Math.floor((clamped % 3600) / 60)).padStart(2, "0");
+  const outS = String(clamped % 60).padStart(2, "0");
+  return `${outH}:${outM}:${outS}`;
+}
+
+async function checkAndFinalizeAttendanceAfterCutoff() {
+  if (window.__finalisasiAbsensiRunning) return null;
+  if (!isSchoolPinVerifiedForSession()) return null;
+
+  const npsn = getCurrentNpsn();
+  if (!npsn || !navigator.onLine || typeof supabaseClient === "undefined" || !supabaseClient) {
+    return null;
+  }
+
+  const { dateStr, timeStr, dtWita } = getWitaDateAndTimeParts(new Date());
+  if (Number.isNaN(dtWita.getTime()) || dtWita.getDay() === 0) return null;
+
+  const config = getTodayTimeConfig(dtWita);
+  if (!config.active) return null;
+
+  const cutoffTime = addOneSecondToHHMM(config.sLimit);
+  if (timeStr < cutoffTime) return null;
+
+  const guardKey = `FINALIZED_ABSENSI_${npsn}_${dateStr}`;
+  if (localStorage.getItem(guardKey) === "1") return null;
+
+  if (typeof getScannerHolidayInfo === "function") {
+    const info = getScannerHolidayInfo(dateStr);
+    if (info && info.isHoliday) {
+      localStorage.setItem(guardKey, "1");
+      return { ok: true, skipped: true, reason: "HARI_LIBUR" };
+    }
+  }
+
+  window.__finalisasiAbsensiRunning = true;
+  try {
+    const { data, error } = await supabaseClient.rpc("finalisasi_absensi_harian", {
+      p_npsn: npsn,
+      p_tanggal: dateStr
+    });
+
+    if (error) {
+      console.warn("Gagal finalisasi_absensi_harian:", error.message);
+      return null;
+    }
+
+    localStorage.setItem(guardKey, "1");
+    return data;
+  } catch (err) {
+    console.warn("Error jaringan saat finalisasi_absensi_harian:", err);
+    return null;
+  } finally {
+    window.__finalisasiAbsensiRunning = false;
+  }
+}
+
 function toggleTimeModeSetting() {
   if (!isManualTimeMode) {
     const d = new Date();
@@ -2461,6 +2545,13 @@ async function deleteHariLiburItem(indexOrTanggal) {
       // Abaikan error jaringan
     }
   }
+
+  if (typeof syncServerHolidayDatesSafe === "function") {
+    await syncServerHolidayDatesSafe({ force: true });
+  }
+  if (typeof syncHolidaySessionBannerSafe === "function") {
+    syncHolidaySessionBannerSafe();
+  }
 }
 
 function renderHariLiburView() {
@@ -2566,6 +2657,12 @@ async function saveHariLiburNew() {
 
       if (!error) {
         await loadHariLiburFromServer();
+        if (typeof syncServerHolidayDatesSafe === "function") {
+          await syncServerHolidayDatesSafe({ force: true });
+        }
+        if (typeof syncHolidaySessionBannerSafe === "function") {
+          syncHolidaySessionBannerSafe();
+        }
         alert(
           expanded.length > 1
             ? `Berhasil menyimpan ${expanded.length} hari libur (${formatDateID(expanded[0])} - ${formatDateID(expanded[expanded.length - 1])}) ke Server!`
@@ -2797,15 +2894,18 @@ async function saveNewStudentToDB() {
   }
 }
 
-setInterval(() => {
-  const isOnline = navigator.onLine;
-  const dotEl = document.getElementById("status-dot");
-  const textEl = document.getElementById("status-text");
-  if (dotEl) dotEl.className = `w-2.5 h-2.5 rounded-full ${isOnline ? "bg-green-400" : "bg-amber-400"} inline-block`;
-  if (textEl) textEl.innerText = isOnline ? "Online" : "Offline";
+if (!window.__finalisasiAbsensiTimer) {
+  window.__finalisasiAbsensiTimer = setInterval(() => {
+    const isOnline = navigator.onLine;
+    const dotEl = document.getElementById("status-dot");
+    const textEl = document.getElementById("status-text");
+    if (dotEl) dotEl.className = `w-2.5 h-2.5 rounded-full ${isOnline ? "bg-green-400" : "bg-amber-400"} inline-block`;
+    if (textEl) textEl.innerText = isOnline ? "Online" : "Offline";
 
-  refreshRealtimeSessionUI();
-}, 1000);
+    refreshRealtimeSessionUI();
+    checkAndFinalizeAttendanceAfterCutoff();
+  }, 1000);
+}
 
 window.addEventListener("online", () => {
   if (!isSchoolPinVerifiedForSession()) return;
@@ -2814,6 +2914,7 @@ window.addEventListener("online", () => {
   fetchAndStoreStudentsFromServer();
   loadHariLiburFromServer();
   loadSchoolSettingsFromServer();
+  checkAndFinalizeAttendanceAfterCutoff();
 });
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -2854,6 +2955,7 @@ window.onload = async () => {
     }
     await fetchAndStoreStudentsFromServer();
     await loadHariLiburFromServer();
+    await checkAndFinalizeAttendanceAfterCutoff();
   } else if (!navigator.onLine && hasSchoolSession) {
     loadLocalHistoryToMemory();
   }
@@ -3143,3 +3245,5 @@ if (typeof renderDashboardView === "function" && !window.__eduhadirSummaryWrappe
     return res;
   };
 }
+
+window.checkAndFinalizeAttendanceAfterCutoff = checkAndFinalizeAttendanceAfterCutoff;
