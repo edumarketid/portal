@@ -128,40 +128,105 @@
   }
 
   async function renderDashboardView() {
-    const scopedStudents = getScopedActiveStudentsSafe();
-    if (scopedStudents.length === 0 && typeof loadStudentsView === "function") {
-      await loadStudentsView();
+  const scopedStudents = getScopedActiveStudentsSafe();
+  if (scopedStudents.length === 0 && typeof loadStudentsView === "function") {
+    await loadStudentsView();
+  }
+
+  const dateInputEl = document.getElementById("dashboard-date-filter");
+  const realTodayStr = getRealTodayDateStr();
+
+  const rawDateVal = dateInputEl ? dateInputEl.value : realTodayStr;
+  const targetDate = formatCleanDateLocal(rawDateVal) || realTodayStr;
+
+  if (dateInputEl) dateInputEl.value = targetDate;
+
+  const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
+  const activeStudents = getScopedActiveStudentsSafe();
+
+  // Map record per id_siswa (khusus targetDate) agar tidak ganda / meleset
+  const recordByStudentId = new Map();
+  for (const r of rawRecords || []) {
+    const recDate = r.tanggal ? formatCleanDateLocal(r.tanggal) : targetDate;
+    if (recDate !== targetDate) continue;
+    const key = String(r.id_siswa || "").trim().toUpperCase();
+    if (!key) continue;
+    recordByStudentId.set(key, r);
+  }
+
+  const totalStd = activeStudents.length;
+  let countHadir = 0;
+  let countTerlambat = 0; // Tindak lanjut (dari status_pagi)
+  let countBolos = 0;     // Tindak lanjut (dari status_akhir)
+  let countIzin = 0;
+  let countSakit = 0;
+  let countKegiatan = 0;
+
+  activeStudents.forEach((std) => {
+    const key = String(std.id_siswa || "").trim().toUpperCase();
+    const rec = recordByStudentId.get(key);
+    if (!rec) return;
+
+    const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
+    const stSiang = String(rec.status_siang || "").trim().toUpperCase();
+    const stAkhir = String(
+      rec.status_akhir || rec.status_kehadiran || rec.status_presensi || ""
+    ).trim().toUpperCase();
+
+    // 1. HADIR (dasar pengurang ALPA; termasuk TERLAMBAT/IZIN/SAKIT/ALPA pagi jika siang HADIR)
+    if (stAkhir === "HADIR" || stSiang === "HADIR") {
+      countHadir++;
     }
 
-    const dateInputEl = document.getElementById("dashboard-date-filter");
-    const realTodayStr = getRealTodayDateStr();
+    // 2. Indikasi Tindak Lanjut (tidak mengurangi ALPA)
+    if (stPagi === "TERLAMBAT") {
+      countTerlambat++;
+    }
+    if (stAkhir === "BOLOS") {
+      countBolos++;
+    }
 
-    const rawDateVal = dateInputEl ? dateInputEl.value : realTodayStr;
-    const targetDate = formatCleanDateLocal(rawDateVal) || realTodayStr;
+    // 3. Kategori non-hadir lain (hanya jika bukan HADIR)
+    if (stAkhir !== "HADIR" && stSiang !== "HADIR") {
+      if (stAkhir === "IZIN") countIzin++;
+      else if (stAkhir === "SAKIT") countSakit++;
+      else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") countKegiatan++;
+    }
+  });
 
-    if (dateInputEl) dateInputEl.value = targetDate;
+  // Rumus ALPA: Total Siswa Aktif - HADIR (TERLAMBAT & BOLOS tidak mengurangi ALPA)
+  const countAlpa = Math.max(0, totalStd - countHadir);
+  const hadirPct = totalStd > 0 ? Math.round((countHadir / totalStd) * 100) : 0;
 
-    const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
-    const activeStudents = getScopedActiveStudentsSafe();
+  // Update kartu / ringkasan jika elemen tersedia
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
 
-    const totalStd = activeStudents.length;
-    let countHadir = 0;
-    let countTerlambat = 0;
-    let countAlpa = 0;
-    let countIzin = 0;
-    let countSakit = 0;
-    let countKegiatan = 0;
-    let countBolos = 0;
+  setText("dash-count-hadir", countHadir);
+  setText("dash-count-terlambat", countTerlambat);
+  setText("dash-count-alpa", countAlpa);
+  setText("dash-count-bolos", countBolos);
+  setText("dash-count-izin", countIzin);
+  setText("dash-count-sakit", countSakit);
+  setText("dash-count-kegiatan", countKegiatan);
+  setText("dash-pct-hadir", `${hadirPct}%`);
+  setText("dash-summary-hadir", `${countHadir} dari ${totalStd} Siswa Hadir`);
 
-    activeStudents.forEach((std) => {
-      const rec = rawRecords.find(
-        (r) => String(r.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase()
-      );
-
-      if (!rec) {
-        countAlpa++;
-        return;
-      }
+  return {
+    targetDate,
+    totalStd,
+    countHadir,
+    countTerlambat,
+    countAlpa,
+    countBolos,
+    countIzin,
+    countSakit,
+    countKegiatan,
+    hadirPct
+  };
+}
 
 const stAkhir = String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "").trim().toUpperCase();
 const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
