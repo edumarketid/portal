@@ -405,14 +405,27 @@
   const realTodayStr = getRealTodayDateStr();
   const dateEl = document.getElementById("monitoring-date-filter");
   const targetDate = formatCleanDateLocal(dateEl ? dateEl.value : realTodayStr) || realTodayStr;
-  const selectedClass = document.getElementById("monitoring-class-filter")?.value || "ALL";
-  const selectedSessionFilter = normalizeStatusUpper(document.getElementById("monitoring-session-filter")?.value || "PAGI");
-  const selectedStatusFilter = normalizeStatusUpper(document.getElementById("monitoring-status-filter")?.value || "ALL");
+  const selectedClass = String(document.getElementById("monitoring-class-filter")?.value || "ALL").trim();
+  const selectedSessionFilter = normalizeStatusUpper(
+    document.getElementById("monitoring-session-filter")?.value || "PAGI"
+  );
+  const selectedStatusFilter = normalizeStatusUpper(
+    document.getElementById("monitoring-status-filter")?.value || "ALL"
+  );
 
   const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
-  const activeStudents = getScopedActiveStudentsSafe();
-  const classStudents = activeStudents.filter((s) => selectedClass === "ALL" || s.kelas === selectedClass);
-  const recMap = new Map((rawRecords || []).map((r) => [normalizeStatusUpper(r.id_siswa), r]));
+  const activeStudents = getScopedActiveStudentsSafe() || [];
+  const classStudents = activeStudents.filter(
+    (s) => selectedClass === "ALL" || String(s.kelas || "").trim() === selectedClass
+  );
+
+  const recMap = new Map();
+  for (const r of rawRecords || []) {
+    const recDate = r?.tanggal ? formatCleanDateLocal(r.tanggal) : targetDate;
+    if (recDate !== targetDate) continue;
+    const key = normalizeStatusUpper(r?.id_siswa || r?.siswa_id);
+    if (key) recMap.set(key, r);
+  }
 
   let hadir = 0;
   let terlambat = 0;
@@ -424,7 +437,7 @@
   const filteredActionStudents = [];
 
   const dateObj = new Date(`${targetDate}T12:00:00`);
-  const timeConfig = getTodayTimeConfig(dateObj);
+  const timeConfig = (typeof getTodayTimeConfig === "function" ? getTodayTimeConfig(dateObj) : null) || {};
   const now = new Date();
   const nowStr = padZeroTime(now.toTimeString().split(" ")[0]);
   const sLimitBase = String(timeConfig.sLimit || "13:45").slice(0, 5);
@@ -434,10 +447,12 @@
     (targetDate === realTodayStr && nowHHMM > sLimitBase);
 
   classStudents.forEach((std) => {
-    const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
+    const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa || std.id));
     const stPagi = normalizeStatusUpper(stdRec?.status_pagi);
     const stSiang = normalizeStatusUpper(stdRec?.status_siang);
-    const stAkhir = normalizeStatusUpper(stdRec?.status_akhir || stdRec?.status_kehadiran || stdRec?.status_presensi);
+    const stAkhir = normalizeStatusUpper(
+      stdRec?.status_akhir || stdRec?.status_kehadiran || stdRec?.status_presensi
+    );
 
     let targetStatus = "";
     if (stdRec) {
@@ -454,7 +469,6 @@
     const isTerlambatPagi = stPagi === "TERLAMBAT";
     const isBolos = stAkhir === "BOLOS";
 
-    if (isTerlambatPagi) terlambat++;
     if (isBolos) bolos++;
 
     if (evalStatus === "SAKIT") {
@@ -463,19 +477,23 @@
       izin++;
     } else if (evalStatus === "KEGIATAN" || evalStatus === "KEG") {
       kegiatan++;
-    } else if (evalStatus === "ALPA") {
-      alpa++;
-    } else if (
-      evalStatus === "HADIR" ||
-      evalStatus === "TERLAMBAT" ||
-      isTerlambatPagi ||
-      stPagi === "HADIR" ||
-      stSiang === "HADIR" ||
-      Boolean(stdRec?.jam_pagi)
-    ) {
-      hadir++;
-    } else if (evalStatus === "BOLOS" && !stdRec?.jam_pagi && stPagi !== "HADIR" && stSiang !== "HADIR") {
-      alpa++;
+    } else {
+      if (isTerlambatPagi) terlambat++;
+
+      if (evalStatus === "ALPA" && !isTerlambatPagi && stPagi !== "HADIR" && stSiang !== "HADIR" && !stdRec?.jam_pagi) {
+        alpa++;
+      } else if (
+        evalStatus === "HADIR" ||
+        evalStatus === "TERLAMBAT" ||
+        isTerlambatPagi ||
+        stPagi === "HADIR" ||
+        stSiang === "HADIR" ||
+        Boolean(stdRec?.jam_pagi)
+      ) {
+        hadir++;
+      } else if (evalStatus === "BOLOS") {
+        alpa++;
+      }
     }
 
     let matchStatus = selectedStatusFilter === "ALL";
@@ -508,7 +526,6 @@
     }
   });
 
-  // Jaring pengaman: nilai kartu HADIR minimal sama dengan TERLAMBAT
   if (terlambat > hadir) hadir = terlambat;
 
   const setStat = (id, val) => {
@@ -526,7 +543,13 @@
 
   renderPieChart(hadir, terlambat, alpa, sakit, izin, kegiatan, classStudents.length);
   renderClassBarChartHorizontal(rawRecords, selectedSessionFilter, targetDate);
-  renderMonitoringActionListFiltered(targetDate, filteredActionStudents, isPastSiangLimit, selectedSessionFilter, selectedStatusFilter);
+  renderMonitoringActionListFiltered(
+    targetDate,
+    filteredActionStudents,
+    isPastSiangLimit,
+    selectedSessionFilter,
+    selectedStatusFilter
+  );
 }
 
   function renderClassBarChartHorizontal(attendanceRecords, selectedSessionFilter, targetDate = "") {
