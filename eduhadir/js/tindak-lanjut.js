@@ -71,8 +71,8 @@
           item.tgl_selesai || item.end_date || item.selesai || start
         );
         if (!start) return;
-        const startDt = new Date(`${start}T00:00:00`);
-        const endDt = new Date(`${end || start}T00:00:00`);
+        const startDt = new Date(`${start}T12:00:00`);
+        const endDt = new Date(`${end || start}T12:00:00`);
         if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime())) {
           dates.add(start);
           return;
@@ -127,7 +127,7 @@
     const cleanDate = normalizeTLDateStr(dateStr);
     if (!cleanDate) return false;
 
-    const dt = new Date(`${cleanDate}T00:00:00`);
+    const dt = new Date(`${cleanDate}T12:00:00`);
     if (!Number.isNaN(dt.getTime()) && dt.getDay() === 0) {
       return true;
     }
@@ -203,6 +203,15 @@
     localStorage.setItem(scopedKey, JSON.stringify(cleanObj));
   }
 
+  function findTLStoreEntry(store, idSiswa) {
+    if (!store || typeof store !== "object") return null;
+    const target = normalizeTLStudentId(idSiswa).toUpperCase();
+    if (!target) return null;
+    if (store[idSiswa]) return store[idSiswa];
+    const matchKey = Object.keys(store).find((k) => normalizeTLStudentId(k).toUpperCase() === target);
+    return matchKey ? store[matchKey] : null;
+  }
+
   function getLocalTLStatusList() {
     return getScopedTLStatusStore(getTLNpsnSafe());
   }
@@ -224,7 +233,12 @@
     if (!cleanId) return;
     const npsn = getTLNpsnSafe();
     const store = getScopedTLStatusStore(npsn);
-    delete store[cleanId];
+    const targetUpper = cleanId.toUpperCase();
+    Object.keys(store).forEach((k) => {
+      if (normalizeTLStudentId(k).toUpperCase() === targetUpper) {
+        delete store[k];
+      }
+    });
     saveScopedTLStatusStore(npsn, store);
   }
 
@@ -391,6 +405,7 @@
     container.innerHTML = `<div class="text-center py-6 text-xs text-gray-400 font-bold"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Menganalisis riwayat absensi siswa...</div>`;
 
     let rpcMap = null;
+    const prevLocalStore = getScopedTLStatusStore(npsn);
 
     if (navigator.onLine && npsn && typeof supabaseClient !== "undefined" && supabaseClient) {
       try {
@@ -440,23 +455,29 @@
         if (tlError) {
           console.warn("Gagal memuat tindak_lanjut dari server:", tlError.message);
         } else if (Array.isArray(tlCloudData)) {
-          const cloudStore = {};
+          const mergedStore = { ...prevLocalStore };
           tlCloudData.forEach((row) => {
             if (schoolId && row.sekolah_id && String(row.sekolah_id) !== String(schoolId)) {
               return;
             }
             const idS = normalizeTLStudentId(row.id_siswa);
-            if (idS && !cloudStore[idS]) {
-              cloudStore[idS] = {
+            if (!idS) return;
+            const existingLocal = findTLStoreEntry(mergedStore, idS);
+            const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
+            const localTime = existingLocal && existingLocal.updated_at ? Date.parse(existingLocal.updated_at) : 0;
+
+            if (!existingLocal || cloudTime >= localTime) {
+              mergedStore[idS] = {
                 tanggal: row.tanggal || "",
                 catatan: row.catatan || "",
                 kategori: row.kategori || "",
                 npsn: row.npsn || npsn,
-                sekolah_id: row.sekolah_id || schoolId || null
+                sekolah_id: row.sekolah_id || schoolId || null,
+                updated_at: row.updated_at || ""
               };
             }
           });
-          saveScopedTLStatusStore(npsn, cloudStore);
+          saveScopedTLStatusStore(npsn, mergedStore);
         }
       } catch (e) {
         console.warn("Menggunakan cache lokal untuk Tindak Lanjut:", e);
@@ -476,7 +497,7 @@
     const detectedList = filteredByClassStudents
       .map((std) => {
         const studentId = normalizeTLStudentId(std.id_siswa);
-        const savedInfo = tlStore[studentId] || null;
+        const savedInfo = findTLStoreEntry(tlStore, studentId);
         const rpcHit = rpcMap ? rpcMap.get(studentId.toUpperCase()) : null;
         const categories = rpcHit && rpcHit.categories.length > 0
           ? rpcHit.categories
@@ -630,7 +651,8 @@
       tanggal: todayStr,
       catatan,
       kategori: kategoriText,
-      sekolah_id: schoolId || null
+      sekolah_id: schoolId || null,
+      updated_at: nowIso
     });
 
     if (navigator.onLine && npsn && typeof supabaseClient !== "undefined" && supabaseClient) {
@@ -704,6 +726,7 @@
       return alert("Pilih kelas tertentu terlebih dahulu pada filter kelas!");
     }
 
+    const rpcMap = await fetchEvaluasiTindakLanjutRPC(npsn, 3, 3);
     const allHistory = await getMergedDeduplicatedAttendanceHistory();
     const tlStore = getScopedTLStatusStore(npsn);
     const scopedStudents = typeof getScopedActiveStudentsSafe === "function"
@@ -718,12 +741,15 @@
     const detectedStudents = activeStudents
       .map((std) => {
         const cleanId = normalizeTLStudentId(std.id_siswa);
-        const categories = evaluateStudentViolations(std, allHistory);
+        const rpcHit = rpcMap ? rpcMap.get(cleanId.toUpperCase()) : null;
+        const categories = rpcHit && rpcHit.categories.length > 0
+          ? rpcHit.categories
+          : evaluateStudentViolations(std, allHistory);
         if (categories.length === 0) return null;
         return {
           nama: std.nama,
           kategori: categories.join(", "),
-          status: tlStore[cleanId] ? "Sudah Ditindak" : "Perlu Penanganan"
+          status: findTLStoreEntry(tlStore, cleanId) ? "Sudah Ditindak" : "Perlu Penanganan"
         };
       })
       .filter(Boolean);
