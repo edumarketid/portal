@@ -530,85 +530,107 @@
 }
 
   function renderClassBarChartHorizontal(attendanceRecords, selectedSessionFilter, targetDate = "") {
-    const container = document.getElementById("classBarChartContainer");
-    const canvas = document.getElementById("classBarChart");
-    if (!container || !canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (myBarChart) myBarChart.destroy();
+  const container = document.getElementById("classBarChartContainer");
+  const canvas = document.getElementById("classBarChart");
+  if (!container || !canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (typeof myBarChart !== "undefined" && myBarChart) myBarChart.destroy();
 
-    const activeStudents = getScopedActiveStudentsSafe();
-    const classes = [...new Set(activeStudents.map((s) => s.kelas))].filter(Boolean).sort();
-    const labels = [];
-    const percentages = [];
+  const activeStudents = getScopedActiveStudentsSafe();
+  const sessionMode = normalizeStatusUpper(selectedSessionFilter || "PAGI");
+  const classes = [...new Set(activeStudents.map((s) => String(s.kelas || "").trim()))].filter(Boolean).sort();
+  const labels = [];
+  const percentages = [];
 
-    const recMap = new Map(
-      (attendanceRecords || [])
-        .filter((r) => !targetDate || formatCleanDateLocal(r.tanggal) === targetDate)
-        .map((r) => [normalizeStatusUpper(r.id_siswa), r])
-    );
+  const recMap = new Map(
+    (attendanceRecords || [])
+      .filter((r) => !targetDate || formatCleanDateLocal(r.tanggal) === targetDate)
+      .map((r) => [normalizeStatusUpper(r.id_siswa), r])
+  );
 
-    classes.forEach((cls) => {
-      const studentsInCls = activeStudents.filter((s) => s.kelas === cls);
-      let countHadirVal = 0;
+  classes.forEach((cls) => {
+    const studentsInCls = activeStudents.filter((s) => String(s.kelas || "").trim() === cls);
+    let countHadirVal = 0;
 
-      studentsInCls.forEach((std) => {
-        const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
-        if (!stdRec) return;
+    studentsInCls.forEach((std) => {
+      const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
+      if (!stdRec) return;
 
-        let st = "";
-        if (selectedSessionFilter === "PAGI") {
-          st = normalizeStatusUpper(stdRec.status_pagi || stdRec.status_akhir);
-        } else if (selectedSessionFilter === "SIANG") {
-          st = normalizeStatusUpper(stdRec.status_siang || stdRec.status_akhir);
-        } else {
-          st = normalizeStatusUpper(stdRec.status_akhir || stdRec.status_siang || stdRec.status_pagi);
-        }
-        if (st === "HADIR") countHadirVal++;
-      });
+      const stPagi = normalizeStatusUpper(stdRec.status_pagi);
+      const stSiang = normalizeStatusUpper(stdRec.status_siang);
+      const stAkhir = normalizeStatusUpper(
+        stdRec.status_akhir || stdRec.status_kehadiran || stdRec.status_presensi
+      );
 
-      const pct = studentsInCls.length > 0 ? Math.round((countHadirVal / studentsInCls.length) * 100) : 0;
-      labels.push(cls);
-      percentages.push(pct);
+      const isTerlambatPagi = stPagi === "TERLAMBAT";
+      const isNonHadirMurni =
+        ["IZIN", "SAKIT", "IZIN/SAKIT", "ALPA"].includes(stAkhir) &&
+        !isTerlambatPagi &&
+        !stdRec.jam_pagi;
+
+      if (isNonHadirMurni) return;
+
+      let st = "";
+      if (sessionMode === "PAGI") {
+        st = stPagi || stAkhir;
+      } else if (sessionMode === "SIANG") {
+        st = stSiang || stAkhir;
+      } else {
+        st = stAkhir || stSiang || stPagi;
+      }
+
+      const isHadir =
+        st === "HADIR" ||
+        isTerlambatPagi ||
+        (sessionMode === "PAGI" && Boolean(stdRec.jam_pagi)) ||
+        (sessionMode === "SIANG" && Boolean(stdRec.jam_siang)) ||
+        (sessionMode !== "PAGI" && sessionMode !== "SIANG" && (Boolean(stdRec.jam_pagi) || Boolean(stdRec.jam_siang)));
+
+      if (isHadir) countHadirVal++;
     });
 
-    const dynamicHeight = Math.max(160, classes.length * 28);
-    container.style.height = `${dynamicHeight}px`;
+    const pct = studentsInCls.length > 0 ? Math.round((countHadirVal / studentsInCls.length) * 100) : 0;
+    labels.push(cls);
+    percentages.push(pct);
+  });
 
-    myBarChart = new Chart(ctx, {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [{
-          label: "% Kehadiran",
-          data: percentages,
-          backgroundColor: "#0b3c5d",
-          borderRadius: 6,
-          barThickness: 14
-        }]
+  const dynamicHeight = Math.max(160, classes.length * 28);
+  container.style.height = `${dynamicHeight}px`;
+
+  myBarChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [{
+        label: "% Kehadiran",
+        data: percentages,
+        backgroundColor: "#0b3c5d",
+        borderRadius: 6,
+        barThickness: 14
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true, max: 100, ticks: { callback: (v) => v + "%" } },
+        y: { ticks: { font: { size: 10, weight: "bold" } } }
       },
-      options: {
-        indexAxis: "y",
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { beginAtZero: true, max: 100, ticks: { callback: (v) => v + "%" } },
-          y: { ticks: { font: { size: 10, weight: "bold" } } }
-        },
-        onClick: (e, elements) => {
-          if (elements.length > 0) {
-            const idx = elements[0].index;
-            const clsFilter = document.getElementById("monitoring-class-filter");
-            if (clsFilter) {
-              clsFilter.value = labels[idx];
-              updateMonitoringDashboard();
-            }
+      onClick: (e, elements) => {
+        if (elements.length > 0) {
+          const idx = elements[0].index;
+          const clsFilter = document.getElementById("monitoring-class-filter");
+          if (clsFilter) {
+            clsFilter.value = labels[idx];
+            updateMonitoringDashboard();
           }
         }
       }
-    });
-  }
-
+    }
+  });
+}
   function handleActionBtnClick(idSiswa, status) {
     const realTodayStr = getRealTodayDateStr();
     const dateEl = document.getElementById("monitoring-date-filter");
