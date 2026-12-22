@@ -33,8 +33,10 @@ async function resolveSchoolProfileByNpsn() {
 function normalizeStatusKehadiranCheck(rawStatus) {
   const clean = String(rawStatus || "").trim().toLowerCase();
   if (clean === "terlambat" || clean === "telat") return "Terlambat";
+  if (clean === "bolos") return "Bolos";
   if (clean === "izin" || clean === "i") return "Izin";
   if (clean === "sakit" || clean === "s") return "Sakit";
+  if (clean === "kegiatan" || clean === "keg") return "Kegiatan";
   if (clean === "alpha" || clean === "alpa" || clean === "a") return "Alpha";
   return "Hadir";
 }
@@ -75,7 +77,7 @@ async function resolveSiswaUuidMapForSync(npsn, schoolId, queueData) {
     const cleanUuid = String(uuidVal || "").trim();
     if (!cleanUuid || !uuidRegex.test(cleanUuid)) return;
     [row.id_siswa, row.kode_qr, row.qr_code_key, row.nisn, row.nipd, row.nis].forEach((k) => {
-      const key = String(k || "").trim();
+      const key = String(k || "").trim().toUpperCase();
       if (key && !map.has(key)) {
         map.set(key, cleanUuid);
       }
@@ -119,7 +121,7 @@ async function resolveSiswaUuidMapForSync(npsn, schoolId, queueData) {
 
   (queueData || []).forEach((q) => {
     if (q && q.siswa_id && uuidRegex.test(String(q.siswa_id).trim())) {
-      const k = String(q.id_siswa || "").trim();
+      const k = String(q.id_siswa || "").trim().toUpperCase();
       if (k && !map.has(k)) map.set(k, String(q.siswa_id).trim());
     }
   });
@@ -150,7 +152,6 @@ async function autoDownloadMasterStudents(targetDateStr) {
   }
 
   try {
-    // Hemat kuota: pilih kolom spesifik & filter langsung berdasarkan npsn aktif
     const { data: studentsData } = await supabaseClient
       .from("siswa")
       .select("id, id_siswa, nis, nisn, nama_lengkap, nama, kelas, jk, ttl, no_hp, no_wa_ortu, dapodik_data, status, status_aktif, npsn")
@@ -163,7 +164,7 @@ async function autoDownloadMasterStudents(targetDateStr) {
 
     const { data: tlData } = await supabaseClient
       .from("tindak_lanjut")
-      .select("id_siswa, tanggal, catatan, kategori, npsn")
+      .select("id_siswa, tanggal, catatan, kategori, npsn, sekolah_id, updated_at")
       .eq("npsn", schoolCtx.npsn);
 
     const { data: timeData } = await supabaseClient
@@ -292,16 +293,17 @@ async function autoDownloadMasterStudents(targetDateStr) {
         return {
           queue_id: String(logId),
           npsn: a.npsn || schoolCtx.npsn,
+          sekolah_id: schoolCtx.sekolahId || null,
           tanggal: tgl,
-          id_siswa: String(idS).trim(),
+          id_siswa: String(idS).trim().toUpperCase(),
           nama: a.nama || "",
           kelas: a.kelas || "",
           jam_pagi: a.jam_pagi || "",
           status_pagi: a.status_pagi || "",
           jam_siang: a.jam_siang || "",
           status_siang: a.status_siang || "",
-          status_akhir: String(stAkhir).toUpperCase(),
-          status_presensi: String(stAkhir).toUpperCase()
+          status_akhir: String(stAkhir).trim().toUpperCase(),
+          status_presensi: String(stAkhir).trim().toUpperCase()
         };
       });
 
@@ -313,18 +315,34 @@ async function autoDownloadMasterStudents(targetDateStr) {
     }
 
     if (tlData && Array.isArray(tlData)) {
-      const cloudTLStore = {};
+      const prevStore = typeof getScopedTLStatusStore === "function"
+        ? getScopedTLStatusStore(schoolCtx.npsn)
+        : {};
+      const cloudTLStore = { ...prevStore };
+
       tlData.forEach((row) => {
         const idS = String(row.id_siswa || "").trim();
-        if (idS) {
+        if (!idS) return;
+        const existing = cloudTLStore[idS];
+        const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
+        const localTime = existing && existing.updated_at ? Date.parse(existing.updated_at) : 0;
+        if (!existing || cloudTime >= localTime) {
           cloudTLStore[idS] = {
             tanggal: row.tanggal || "",
             catatan: row.catatan || "",
-            kategori: row.kategori || ""
+            kategori: row.kategori || "",
+            npsn: row.npsn || schoolCtx.npsn,
+            sekolah_id: row.sekolah_id || schoolCtx.sekolahId || null,
+            updated_at: row.updated_at || ""
           };
         }
       });
-      localStorage.setItem("TL_STATUS_STORE", JSON.stringify(cloudTLStore));
+
+      if (typeof saveScopedTLStatusStore === "function") {
+        saveScopedTLStatusStore(schoolCtx.npsn, cloudTLStore);
+      } else {
+        localStorage.setItem(`TL_STATUS_STORE_${schoolCtx.npsn}`, JSON.stringify(cloudTLStore));
+      }
     }
 
     if (typeof updateMonitoringDashboard === "function") updateMonitoringDashboard();
@@ -382,15 +400,16 @@ async function syncQueueToGAS() {
       .map((q) => {
         const npsnItem = String(q.npsn || schoolCtx.npsn || "").trim();
         const idSiswaItem = String(q.id_siswa || q.kode_qr || "").trim();
+        const idSiswaUpper = idSiswaItem.toUpperCase();
         const tglItem = formatCleanDateLocal(q.tanggal);
         if (!idSiswaItem || !tglItem) return null;
 
         const resolvedSchoolId = String(q.sekolah_id || schoolCtx.sekolahId || "").trim();
         const candidateUuid = String(
           q.siswa_id ||
-          siswaUuidMap.get(idSiswaItem) ||
-          siswaUuidMap.get(String(q.kode_qr || "").trim()) ||
-          siswaUuidMap.get(String(q.nisn || "").trim()) ||
+          siswaUuidMap.get(idSiswaUpper) ||
+          siswaUuidMap.get(String(q.kode_qr || "").trim().toUpperCase()) ||
+          siswaUuidMap.get(String(q.nisn || "").trim().toUpperCase()) ||
           ""
         ).trim();
 
@@ -399,7 +418,7 @@ async function syncQueueToGAS() {
           return null;
         }
 
-        const statusVal = String(q.status_akhir || q.status_presensi || "HADIR").toUpperCase();
+        const statusVal = String(q.status_akhir || q.status_presensi || "HADIR").trim().toUpperCase();
         syncedQueueIds.push(q.queue_id);
 
         return {
