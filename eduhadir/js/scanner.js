@@ -336,8 +336,21 @@ async function nextScanAndAutoStartCamera() {
 function findMatchedStudentFromScan(rawText, npsn, allLocalStudents = []) {
   const cleanText = String(rawText || "").trim();
   if (!cleanText) return null;
-  const upperText = cleanText.toUpperCase();
 
+  let extracted = cleanText;
+  if (cleanText.startsWith("{") && cleanText.endsWith("}")) {
+    try {
+      const obj = JSON.parse(cleanText);
+      extracted = String(
+        obj.kode_qr || obj.qr_code_key || obj.id_siswa || obj.nisn || obj.nipd || obj.nis || cleanText
+      ).trim();
+    } catch (_) {}
+  } else if (/^https?:\/\//i.test(cleanText)) {
+    const segs = cleanText.split(/[/?#=&]/).filter(Boolean);
+    if (segs.length) extracted = segs[segs.length - 1];
+  }
+
+  const upperText = extracted.toUpperCase();
   const pool = [];
   if (Array.isArray(allLocalStudents) && allLocalStudents.length > 0) {
     pool.push(...allLocalStudents);
@@ -345,36 +358,36 @@ function findMatchedStudentFromScan(rawText, npsn, allLocalStudents = []) {
   if (typeof cachedStudents !== "undefined" && Array.isArray(cachedStudents)) {
     pool.push(...cachedStudents);
   }
+  if (!pool.length) return null;
 
-  const candidateCodes = new Set([upperText]);
-  if (npsn) {
-    const cleanNpsn = String(npsn).trim().toUpperCase();
-    if (upperText.startsWith(cleanNpsn + "-")) {
-      candidateCodes.add(upperText.slice((cleanNpsn + "-").length).trim());
-    }
-    if (upperText.startsWith(cleanNpsn + "_")) {
-      candidateCodes.add(upperText.slice((cleanNpsn + "_").length).trim());
-    }
+  const candidateCodes = new Set([upperText, cleanText.toUpperCase()]);
+  const cleanNpsn = String(npsn || "").trim().toUpperCase();
+  if (cleanNpsn) {
+    [cleanNpsn + "-", cleanNpsn + "_"].forEach((prefix) => {
+      if (upperText.startsWith(prefix)) {
+        candidateCodes.add(upperText.slice(prefix.length).trim());
+      }
+    });
   }
+  extracted
+    .toUpperCase()
+    .split(/[-_:|/]/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .forEach((p) => candidateCodes.add(p));
 
-  const parts = upperText.split(/[-_:|]/).map((p) => p.trim()).filter(Boolean);
-  if (parts.length > 1) {
-    candidateCodes.add(parts[parts.length - 1]);
-  }
-
-  const matchesStudent = (st) => {
+  const matchWithNpsn = (strictNpsn) => pool.find((st) => {
     if (!st) return false;
-    if (npsn && st.npsn && String(st.npsn).trim() !== String(npsn).trim()) {
+    if (strictNpsn && cleanNpsn && st.npsn && String(st.npsn).trim().toUpperCase() !== cleanNpsn) {
       return false;
     }
     const keys = [st.kode_qr, st.qr_code_key, st.id_siswa, st.nisn, st.nipd, st.nis]
       .map((v) => String(v || "").trim().toUpperCase())
       .filter(Boolean);
-
     return keys.some((k) => candidateCodes.has(k));
-  };
+  });
 
-  return pool.find(matchesStudent) || null;
+  return matchWithNpsn(true) || matchWithNpsn(false) || null;
 }
 
 async function onScanSuccess(text) {
