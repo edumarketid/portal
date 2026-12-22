@@ -173,98 +173,119 @@
     return Array.from(dedup.values());
   }
 
-  async function renderDashboardView() {
-    const scopedStudents = getScopedActiveStudentsSafe();
-    if (scopedStudents.length === 0 && typeof loadStudentsView === "function") {
-      await loadStudentsView();
-    }
-
-    const dateInputEl = document.getElementById("dashboard-date-filter");
-    const realTodayStr = getRealTodayDateStr();
-
-    const rawDateVal = dateInputEl ? dateInputEl.value : realTodayStr;
-    const targetDate = formatCleanDateLocal(rawDateVal) || realTodayStr;
-    if (dateInputEl) dateInputEl.value = targetDate;
-
-    const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
-    const activeStudents = getScopedActiveStudentsSafe();
-
-    const recordByStudentId = new Map();
-    for (const r of rawRecords || []) {
-      const recDate = r.tanggal ? formatCleanDateLocal(r.tanggal) : targetDate;
-      if (recDate !== targetDate) continue;
-      const key = normalizeStatusUpper(r.id_siswa);
-      if (!key) continue;
-      recordByStudentId.set(key, r);
-    }
-
-    const totalStd = activeStudents.length;
-    let countHadirStrict = 0;
-    let countTerhitungMasuk = 0;
-    let countTerlambat = 0; // Tindak lanjut (status_pagi)
-    let countBolos = 0;     // Tindak lanjut (status_akhir)
-    let countIzin = 0;
-    let countSakit = 0;
-    let countKegiatan = 0;
-    let countAlpa = 0;
-
-    activeStudents.forEach((std) => {
-      const rec = recordByStudentId.get(normalizeStatusUpper(std.id_siswa));
-      if (!rec) {
-        countAlpa++;
-        return;
-      }
-
-      const stPagi = normalizeStatusUpper(rec.status_pagi);
-      const stSiang = normalizeStatusUpper(rec.status_siang);
-      const stAkhir = normalizeStatusUpper(rec.status_akhir || rec.status_kehadiran || rec.status_presensi);
-
-      if (stPagi === "TERLAMBAT") countTerlambat++;
-      if (stAkhir === "BOLOS") countBolos++;
-
-      if (stAkhir === "HADIR" || stSiang === "HADIR") {
-        countHadirStrict++;
-        countTerhitungMasuk++;
-      } else if (stAkhir === "TERLAMBAT" || stAkhir === "BOLOS") {
-        countTerhitungMasuk++;
-      } else if (stAkhir === "IZIN") {
-        countIzin++;
-      } else if (stAkhir === "SAKIT") {
-        countSakit++;
-      } else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") {
-        countKegiatan++;
-      } else {
-        countAlpa++;
-      }
-    });
-
-    const pctHadir = totalStd > 0 ? Math.round((countHadirStrict / totalStd) * 100) : 0;
-
-    const setElText = (id, val) => {
-      const el = document.getElementById(id);
-      if (el) el.innerText = String(val);
-    };
-
-    setElText("dash-pct-total", `${pctHadir}%`);
-    setElText("dash-pct-sub", `${countHadirStrict} dari ${totalStd} Siswa Hadir`);
-    setElText("dash-pct-hadir", `${pctHadir}%`);
-    setElText("dash-summary-hadir", `${countHadirStrict} dari ${totalStd} Siswa Hadir`);
-    setElText("dash-count-hadir", countHadirStrict);
-    setElText("dash-count-terlambat", countTerlambat);
-    setElText("dash-count-alpa", countAlpa);
-    setElText("dash-count-bolos", countBolos);
-    setElText("dash-count-izin", countIzin);
-    setElText("dash-count-sakit", countSakit);
-    setElText("dash-count-izinsakit", countIzin + countSakit);
-    setElText("dash-count-kegiatan", countKegiatan);
-
-    if (typeof renderDashboardClassSummary === "function") {
-      await renderDashboardClassSummary(activeStudents, "dashboard-class-summary");
-    }
-    if (typeof renderDashboardStudentTable === "function") {
-      await renderDashboardStudentTable();
-    }
+ async function renderDashboardView() {
+  const scopedStudents = getScopedActiveStudentsSafe();
+  if (scopedStudents.length === 0 && typeof loadStudentsView === "function") {
+    await loadStudentsView();
   }
+
+  const dateInputEl = document.getElementById("dashboard-date-filter");
+  const realTodayStr = getRealTodayDateStr();
+
+  const rawDateVal = dateInputEl ? dateInputEl.value : realTodayStr;
+  const targetDate = formatCleanDateLocal(rawDateVal) || realTodayStr;
+  if (dateInputEl) dateInputEl.value = targetDate;
+
+  const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
+  const activeStudents = getScopedActiveStudentsSafe();
+
+  const recordByStudentId = new Map();
+  for (const r of rawRecords || []) {
+    const recDate = r.tanggal ? formatCleanDateLocal(r.tanggal) : targetDate;
+    if (recDate !== targetDate) continue;
+    const key = normalizeStatusUpper(r.id_siswa);
+    if (!key) continue;
+    recordByStudentId.set(key, r);
+  }
+
+  const totalStd = activeStudents.length;
+  let countHadirStrict = 0;
+  let countTerhitungMasuk = 0;
+  let countTerlambat = 0; // Tindak lanjut (status_pagi)
+  let countBolos = 0;     // Tindak lanjut (status_akhir)
+  let countIzin = 0;
+  let countSakit = 0;
+  let countKegiatan = 0;
+  let countAlpa = 0;
+
+  activeStudents.forEach((std) => {
+    const rec = recordByStudentId.get(normalizeStatusUpper(std.id_siswa));
+    if (!rec) {
+      countAlpa++;
+      return;
+    }
+
+    const stPagi = normalizeStatusUpper(rec.status_pagi);
+    const stSiang = normalizeStatusUpper(rec.status_siang);
+    const stAkhir = normalizeStatusUpper(rec.status_akhir || rec.status_kehadiran || rec.status_presensi);
+
+    const isTerlambatPagi = stPagi === "TERLAMBAT";
+    const isBolos = stAkhir === "BOLOS";
+
+    if (isTerlambatPagi) countTerlambat++;
+    if (isBolos) countBolos++;
+
+    if (stAkhir === "IZIN") {
+      countIzin++;
+      return;
+    }
+    if (stAkhir === "SAKIT") {
+      countSakit++;
+      return;
+    }
+    if (stAkhir === "KEGIATAN" || stAkhir === "KEG") {
+      countKegiatan++;
+      return;
+    }
+
+    // Aturan: jika stPagi TERLAMBAT, wajib ikut dihitung ke kartu HADIR
+    const isHadir =
+      isTerlambatPagi ||
+      stPagi === "HADIR" ||
+      stSiang === "HADIR" ||
+      stAkhir === "HADIR" ||
+      stAkhir === "TERLAMBAT" ||
+      Boolean(rec.jam_pagi);
+
+    if (isHadir) {
+      countHadirStrict++;
+      countTerhitungMasuk++;
+    } else if (isBolos) {
+      countTerhitungMasuk++;
+    } else {
+      countAlpa++;
+    }
+  });
+
+  // Jaring pengaman: nilai kartu HADIR minimal sama dengan countTerlambat
+  const countHadirKartu = Math.max(countHadirStrict, countTerlambat);
+  const pctHadir = totalStd > 0 ? Math.round((countHadirKartu / totalStd) * 100) : 0;
+
+  const setElText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.innerText = String(val);
+  };
+
+  setElText("dash-pct-total", `${pctHadir}%`);
+  setElText("dash-pct-sub", `${countHadirKartu} dari ${totalStd} Siswa Hadir`);
+  setElText("dash-pct-hadir", `${pctHadir}%`);
+  setElText("dash-summary-hadir", `${countHadirKartu} dari ${totalStd} Siswa Hadir`);
+  setElText("dash-count-hadir", countHadirKartu);
+  setElText("dash-count-terlambat", countTerlambat);
+  setElText("dash-count-alpa", countAlpa);
+  setElText("dash-count-bolos", countBolos);
+  setElText("dash-count-izin", countIzin);
+  setElText("dash-count-sakit", countSakit);
+  setElText("dash-count-izinsakit", countIzin + countSakit);
+  setElText("dash-count-kegiatan", countKegiatan);
+
+  if (typeof renderDashboardClassSummary === "function") {
+    await renderDashboardClassSummary(activeStudents, "dashboard-class-summary");
+  }
+  if (typeof renderDashboardStudentTable === "function") {
+    await renderDashboardStudentTable();
+  }
+}
 
   async function renderDashboardStudentTable() {
     const realTodayStr = getRealTodayDateStr();
