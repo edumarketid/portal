@@ -163,25 +163,30 @@
         return;
       }
 
-     const stAkhir = String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "ALPA").trim().toUpperCase();
+const stAkhir = String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "").trim().toUpperCase();
 const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
 const stSiang = String(rec.status_siang || "").trim().toUpperCase();
 
+// 1. HADIR (dasar pengurang ALPA)
+if (stAkhir === "HADIR" || stSiang === "HADIR") {
+  countHadir++;
+}
+
+// 2. Indikasi Tindak Lanjut (tidak mengurangi ALPA)
+if (stPagi === "TERLAMBAT") {
+  countTerlambat++;
+}
 if (stAkhir === "BOLOS") {
   countBolos++;
-} else if (stAkhir === "IZIN") {
+}
+
+// 3. Kategori non-hadir lain (jika dipakai)
+if (stAkhir === "IZIN") {
   countIzin++;
 } else if (stAkhir === "SAKIT") {
   countSakit++;
-} else if (stAkhir === "KEGIATAN") {
+} else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") {
   countKegiatan++;
-} else if (stAkhir === "TERLAMBAT" || (stPagi === "TERLAMBAT" && stSiang !== "ALPA")) {
-  countTerlambat++;
-  countHadir++;
-} else if (stAkhir === "HADIR" || (stPagi === "HADIR" && stSiang !== "ALPA")) {
-  countHadir++;
-} else {
-  countAlpa++;
 }
     });
 
