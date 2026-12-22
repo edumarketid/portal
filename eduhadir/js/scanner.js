@@ -75,8 +75,9 @@ async function syncServerHolidayDatesSafe(options = {}) {
 
     rows.forEach((row) => {
       if (!row || typeof row !== "object") return;
-      const rowNpsn = String(row.npsn || "").trim();
-      if (npsn && rowNpsn && rowNpsn !== npsn) return;
+      const rowNpsn = String(row.npsn || "").replace(/\s+/g, "").trim();
+      const activeNpsn = String(npsn || "").replace(/\s+/g, "").trim();
+      if (activeNpsn && rowNpsn && rowNpsn !== activeNpsn) return;
 
       const tanggal = normalizeScannerDateStr(row.tanggal || row.TANGGAL || "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return;
@@ -158,9 +159,9 @@ function getScannerHolidayInfo(dateStr) {
   const cleanDate = normalizeScannerDateStr(dateStr);
   if (!cleanDate) return { isHoliday: false, label: "", isSunday: false };
 
-  const dt = new Date(`${cleanDate}T00:00:00`);
+  const dt = new Date(`${cleanDate}T12:00:00`);
   const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
-  const npsn = getScannerNpsnSafe();
+  const npsn = String(getScannerNpsnSafe() || "").replace(/\s+/g, "").trim();
 
   const globalLists = [
     typeof serverHolidays !== "undefined" ? serverHolidays : null,
@@ -197,7 +198,7 @@ function getScannerHolidayInfo(dateStr) {
       }
 
       if (typeof item === "object") {
-        const itemNpsn = String(item.npsn || "").trim();
+        const itemNpsn = String(item.npsn || "").replace(/\s+/g, "").trim();
         if (npsn && itemNpsn && itemNpsn !== npsn) continue;
 
         const start = normalizeScannerDateStr(
@@ -417,22 +418,18 @@ function computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang = "", fallb
   const s = String(statusSiang || "").trim().toUpperCase();
   const hasJamSiang = Boolean(String(jamSiang || "").trim());
 
-  // Sesi siang HADIR menjadi penentu utama status_akhir
   if (s === "HADIR") return "HADIR";
 
-  // Sudah pagi (HADIR/TERLAMBAT), tetapi siang ALPA/BELUM/kosong -> BOLOS
   if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || s === "BELUM" || s === "" || !hasJamSiang)) {
     return "BOLOS";
   }
 
-  // Keduanya IZIN / SAKIT / KEGIATAN (atau salah satu kosong)
   if (p === "IZIN" && (s === "IZIN" || s === "")) return "IZIN";
   if (p === "SAKIT" && (s === "SAKIT" || s === "")) return "SAKIT";
   if ((p === "KEGIATAN" || p === "KEG") && (s === "KEGIATAN" || s === "KEG" || s === "")) {
     return "KEGIATAN";
   }
 
-  // Default ALPA jika pagi & siang sama-sama ALPA/BELUM
   if (p === "ALPA" && (s === "ALPA" || s === "BELUM" || s === "")) return "ALPA";
 
   return s || p || fallback;
