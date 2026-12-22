@@ -402,99 +402,132 @@
   }
 
   async function updateMonitoringDashboard() {
-    const realTodayStr = getRealTodayDateStr();
-    const dateEl = document.getElementById("monitoring-date-filter");
-    const targetDate = formatCleanDateLocal(dateEl ? dateEl.value : realTodayStr) || realTodayStr;
-    const selectedClass = document.getElementById("monitoring-class-filter")?.value || "ALL";
-    const selectedSessionFilter = normalizeStatusUpper(document.getElementById("monitoring-session-filter")?.value || "PAGI");
-    const selectedStatusFilter = normalizeStatusUpper(document.getElementById("monitoring-status-filter")?.value || "ALL");
+  const realTodayStr = getRealTodayDateStr();
+  const dateEl = document.getElementById("monitoring-date-filter");
+  const targetDate = formatCleanDateLocal(dateEl ? dateEl.value : realTodayStr) || realTodayStr;
+  const selectedClass = document.getElementById("monitoring-class-filter")?.value || "ALL";
+  const selectedSessionFilter = normalizeStatusUpper(document.getElementById("monitoring-session-filter")?.value || "PAGI");
+  const selectedStatusFilter = normalizeStatusUpper(document.getElementById("monitoring-status-filter")?.value || "ALL");
 
-    const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
-    const activeStudents = getScopedActiveStudentsSafe();
-    const classStudents = activeStudents.filter((s) => selectedClass === "ALL" || s.kelas === selectedClass);
-    const recMap = new Map(rawRecords.map((r) => [normalizeStatusUpper(r.id_siswa), r]));
+  const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
+  const activeStudents = getScopedActiveStudentsSafe();
+  const classStudents = activeStudents.filter((s) => selectedClass === "ALL" || s.kelas === selectedClass);
+  const recMap = new Map((rawRecords || []).map((r) => [normalizeStatusUpper(r.id_siswa), r]));
 
-    let hadir = 0;
-    let terlambat = 0;
-    let bolos = 0;
-    let alpa = 0;
-    let sakit = 0;
-    let izin = 0;
-    let kegiatan = 0;
-    const filteredActionStudents = [];
+  let hadir = 0;
+  let terlambat = 0;
+  let bolos = 0;
+  let alpa = 0;
+  let sakit = 0;
+  let izin = 0;
+  let kegiatan = 0;
+  const filteredActionStudents = [];
 
-    const dateObj = new Date(`${targetDate}T12:00:00`);
-    const timeConfig = getTodayTimeConfig(dateObj);
-    const now = new Date();
-    const nowStr = padZeroTime(now.toTimeString().split(" ")[0]);
-    const sLimitBase = String(timeConfig.sLimit || "13:45").slice(0, 5);
-    const nowHHMM = String(nowStr || "").slice(0, 5);
-    const isPastSiangLimit =
-      targetDate < realTodayStr ||
-      (targetDate === realTodayStr && nowHHMM > sLimitBase);
+  const dateObj = new Date(`${targetDate}T12:00:00`);
+  const timeConfig = getTodayTimeConfig(dateObj);
+  const now = new Date();
+  const nowStr = padZeroTime(now.toTimeString().split(" ")[0]);
+  const sLimitBase = String(timeConfig.sLimit || "13:45").slice(0, 5);
+  const nowHHMM = String(nowStr || "").slice(0, 5);
+  const isPastSiangLimit =
+    targetDate < realTodayStr ||
+    (targetDate === realTodayStr && nowHHMM > sLimitBase);
 
-    classStudents.forEach((std) => {
-      const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
-      const stPagi = normalizeStatusUpper(stdRec?.status_pagi);
-      const stSiang = normalizeStatusUpper(stdRec?.status_siang);
-      const stAkhir = normalizeStatusUpper(stdRec?.status_akhir || stdRec?.status_kehadiran || stdRec?.status_presensi);
+  classStudents.forEach((std) => {
+    const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
+    const stPagi = normalizeStatusUpper(stdRec?.status_pagi);
+    const stSiang = normalizeStatusUpper(stdRec?.status_siang);
+    const stAkhir = normalizeStatusUpper(stdRec?.status_akhir || stdRec?.status_kehadiran || stdRec?.status_presensi);
 
-      let targetStatus = "";
-      if (stdRec) {
-        if (selectedSessionFilter === "PAGI") {
-          targetStatus = stPagi || stAkhir;
-        } else if (selectedSessionFilter === "SIANG") {
-          targetStatus = stSiang || stAkhir;
-        } else {
-          targetStatus = stAkhir || stSiang || stPagi;
-        }
+    let targetStatus = "";
+    if (stdRec) {
+      if (selectedSessionFilter === "PAGI") {
+        targetStatus = stPagi || stAkhir;
+      } else if (selectedSessionFilter === "SIANG") {
+        targetStatus = stSiang || stAkhir;
+      } else {
+        targetStatus = stAkhir || stSiang || stPagi;
       }
+    }
 
-      const evalStatus = !targetStatus ? (isPastSiangLimit ? "ALPA" : "BELUM") : targetStatus;
+    const evalStatus = !targetStatus ? (isPastSiangLimit ? "ALPA" : "BELUM") : targetStatus;
+    const isTerlambatPagi = stPagi === "TERLAMBAT";
+    const isBolos = stAkhir === "BOLOS";
 
-      if (evalStatus === "HADIR") hadir++;
-      else if (evalStatus === "TERLAMBAT") terlambat++;
-      else if (evalStatus === "BOLOS") bolos++;
-      else if (evalStatus === "ALPA") alpa++;
-      else if (evalStatus === "SAKIT") sakit++;
-      else if (evalStatus === "IZIN") izin++;
-      else if (evalStatus === "KEGIATAN") kegiatan++;
+    if (isTerlambatPagi) terlambat++;
+    if (isBolos) bolos++;
 
-      let matchStatus = selectedStatusFilter === "ALL";
-      if (!matchStatus) {
-        if (selectedStatusFilter === "TERLAMBAT") matchStatus = stPagi === "TERLAMBAT";
-        else if (selectedStatusFilter === "BOLOS") matchStatus = stAkhir === "BOLOS";
-        else if (selectedStatusFilter === "ALPA") matchStatus = stAkhir === "ALPA" || (!stdRec && isPastSiangLimit);
-        else matchStatus = evalStatus === selectedStatusFilter;
+    if (evalStatus === "SAKIT") {
+      sakit++;
+    } else if (evalStatus === "IZIN") {
+      izin++;
+    } else if (evalStatus === "KEGIATAN" || evalStatus === "KEG") {
+      kegiatan++;
+    } else if (evalStatus === "ALPA") {
+      alpa++;
+    } else if (
+      evalStatus === "HADIR" ||
+      evalStatus === "TERLAMBAT" ||
+      isTerlambatPagi ||
+      stPagi === "HADIR" ||
+      stSiang === "HADIR" ||
+      Boolean(stdRec?.jam_pagi)
+    ) {
+      hadir++;
+    } else if (evalStatus === "BOLOS" && !stdRec?.jam_pagi && stPagi !== "HADIR" && stSiang !== "HADIR") {
+      alpa++;
+    }
+
+    let matchStatus = selectedStatusFilter === "ALL";
+    if (!matchStatus) {
+      if (selectedStatusFilter === "HADIR") {
+        matchStatus =
+          evalStatus === "HADIR" ||
+          isTerlambatPagi ||
+          stPagi === "HADIR" ||
+          stSiang === "HADIR" ||
+          Boolean(stdRec?.jam_pagi);
+      } else if (selectedStatusFilter === "TERLAMBAT") {
+        matchStatus = isTerlambatPagi;
+      } else if (selectedStatusFilter === "BOLOS") {
+        matchStatus = isBolos;
+      } else if (selectedStatusFilter === "ALPA") {
+        matchStatus = stAkhir === "ALPA" || (!stdRec && isPastSiangLimit);
+      } else {
+        matchStatus = evalStatus === selectedStatusFilter;
       }
+    }
 
-      if (matchStatus) {
-        filteredActionStudents.push({
-          student: std,
-          record: stdRec || null,
-          status: evalStatus,
-          isAbsented: !!targetStatus
-        });
-      }
-    });
+    if (matchStatus) {
+      filteredActionStudents.push({
+        student: std,
+        record: stdRec || null,
+        status: evalStatus,
+        isAbsented: !!targetStatus
+      });
+    }
+  });
 
-    const setStat = (id, val) => {
-      const el = document.getElementById(id);
-      if (el) el.innerText = String(val);
-    };
+  // Jaring pengaman: nilai kartu HADIR minimal sama dengan TERLAMBAT
+  if (terlambat > hadir) hadir = terlambat;
 
-    setStat("stat-hadir", hadir);
-    setStat("stat-terlambat", terlambat);
-    setStat("stat-bolos", bolos);
-    setStat("stat-alpa", alpa);
-    setStat("stat-sakit", sakit);
-    setStat("stat-izin", izin);
-    setStat("stat-kegiatan", kegiatan);
+  const setStat = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.innerText = String(val);
+  };
 
-    renderPieChart(hadir, terlambat, alpa, sakit, izin, kegiatan, classStudents.length);
-    renderClassBarChartHorizontal(rawRecords, selectedSessionFilter, targetDate);
-    renderMonitoringActionListFiltered(targetDate, filteredActionStudents, isPastSiangLimit, selectedSessionFilter, selectedStatusFilter);
-  }
+  setStat("stat-hadir", hadir);
+  setStat("stat-terlambat", terlambat);
+  setStat("stat-bolos", bolos);
+  setStat("stat-alpa", alpa);
+  setStat("stat-sakit", sakit);
+  setStat("stat-izin", izin);
+  setStat("stat-kegiatan", kegiatan);
+
+  renderPieChart(hadir, terlambat, alpa, sakit, izin, kegiatan, classStudents.length);
+  renderClassBarChartHorizontal(rawRecords, selectedSessionFilter, targetDate);
+  renderMonitoringActionListFiltered(targetDate, filteredActionStudents, isPastSiangLimit, selectedSessionFilter, selectedStatusFilter);
+}
 
   function renderClassBarChartHorizontal(attendanceRecords, selectedSessionFilter, targetDate = "") {
     const container = document.getElementById("classBarChartContainer");
