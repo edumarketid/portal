@@ -1,3 +1,5 @@
+let __syncQueueInFlight = null;
+
 async function resolveSchoolProfileByNpsn() {
   const ctx = resolveActiveSchoolContext();
   ACTIVE_NPSN = ctx.npsn;
@@ -72,8 +74,14 @@ function normalizeJkForSync(student, dapodikObj = {}) {
 async function resolveSiswaUuidMapForSync(npsn, schoolId, queueData) {
   const map = new Map();
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const cleanNpsn = String(npsn || "").replace(/\s+/g, "").trim();
+  const cleanSchoolId = String(schoolId || "").replace(/\s+/g, "").trim();
 
   const registerKeys = (row, uuidVal) => {
+    if (!row || typeof row !== "object") return;
+    const rowNpsn = String(row.npsn || "").replace(/\s+/g, "").trim();
+    if (cleanNpsn && rowNpsn && rowNpsn !== cleanNpsn) return;
+
     const cleanUuid = String(uuidVal || "").trim();
     if (!cleanUuid || !uuidRegex.test(cleanUuid)) return;
     [row.id_siswa, row.kode_qr, row.qr_code_key, row.nisn, row.nipd, row.nis].forEach((k) => {
@@ -109,8 +117,8 @@ async function resolveSiswaUuidMapForSync(npsn, schoolId, queueData) {
       let q = supabaseClient
         .from("siswa")
         .select("id, id_siswa, kode_qr, qr_code_key, nisn, nipd, nis, npsn, sekolah_id");
-      if (schoolId) q = q.eq("sekolah_id", schoolId);
-      else if (npsn) q = q.eq("npsn", npsn);
+      if (cleanNpsn) q = q.eq("npsn", cleanNpsn);
+      else if (cleanSchoolId) q = q.eq("sekolah_id", cleanSchoolId);
 
       const { data, error } = await q;
       if (!error && Array.isArray(data)) {
@@ -120,10 +128,11 @@ async function resolveSiswaUuidMapForSync(npsn, schoolId, queueData) {
   }
 
   (queueData || []).forEach((q) => {
-    if (q && q.siswa_id && uuidRegex.test(String(q.siswa_id).trim())) {
-      const k = String(q.id_siswa || "").trim().toUpperCase();
-      if (k && !map.has(k)) map.set(k, String(q.siswa_id).trim());
-    }
+    if (!q || !q.siswa_id || !uuidRegex.test(String(q.siswa_id).trim())) return;
+    const qNpsn = String(q.npsn || "").replace(/\s+/g, "").trim();
+    if (cleanNpsn && qNpsn && qNpsn !== cleanNpsn) return;
+    const k = String(q.id_siswa || "").trim().toUpperCase();
+    if (k && !map.has(k)) map.set(k, String(q.siswa_id).trim());
   });
 
   return map;
@@ -294,6 +303,7 @@ async function autoDownloadMasterStudents(targetDateStr) {
           queue_id: String(logId),
           npsn: a.npsn || schoolCtx.npsn,
           sekolah_id: schoolCtx.sekolahId || null,
+          siswa_id: a.siswa_id || null,
           tanggal: tgl,
           id_siswa: String(idS).trim().toUpperCase(),
           nama: a.nama || "",
@@ -376,100 +386,117 @@ async function triggerManualSync() {
 }
 
 async function syncQueueToGAS() {
-  const queueData = await getAllQueueFromDB();
-  const infoEl = document.getElementById("sync-info-text");
-  if (queueData.length === 0) {
-    if (infoEl) infoEl.innerText = "Antrean kosong (semua data tersimpan).";
-    return;
+  if (__syncQueueInFlight) {
+    return __syncQueueInFlight;
   }
 
-  const schoolCtx = await resolveSchoolProfileByNpsn();
-  if (!schoolCtx.npsn && !schoolCtx.sekolahId) {
-    alert("NPSN sekolah aktif belum terbaca. Buka aplikasi dari Portal Sekolah atau lengkapi NPSN.");
-    return;
-  }
-
-  try {
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const siswaUuidMap = await resolveSiswaUuidMapForSync(schoolCtx.npsn, schoolCtx.sekolahId, queueData);
-
-    let skippedNoUuid = 0;
-    const syncedQueueIds = [];
-
-    const payload = queueData
-      .map((q) => {
-        const npsnItem = String(q.npsn || schoolCtx.npsn || "").trim();
-        const idSiswaItem = String(q.id_siswa || q.kode_qr || "").trim();
-        const idSiswaUpper = idSiswaItem.toUpperCase();
-        const tglItem = formatCleanDateLocal(q.tanggal);
-        if (!idSiswaItem || !tglItem) return null;
-
-        const resolvedSchoolId = String(q.sekolah_id || schoolCtx.sekolahId || "").trim();
-        const candidateUuid = String(
-          q.siswa_id ||
-          siswaUuidMap.get(idSiswaUpper) ||
-          siswaUuidMap.get(String(q.kode_qr || "").trim().toUpperCase()) ||
-          siswaUuidMap.get(String(q.nisn || "").trim().toUpperCase()) ||
-          ""
-        ).trim();
-
-        if (!resolvedSchoolId || !candidateUuid || !uuidRegex.test(candidateUuid)) {
-          skippedNoUuid += 1;
-          return null;
-        }
-
-        const statusVal = String(q.status_akhir || q.status_presensi || "HADIR").trim().toUpperCase();
-        syncedQueueIds.push(q.queue_id);
-
-        return {
-          log_id: `${npsnItem || resolvedSchoolId}_${tglItem}_${idSiswaItem}`,
-          npsn: npsnItem || null,
-          sekolah_id: resolvedSchoolId,
-          siswa_id: candidateUuid,
-          tanggal: tglItem,
-          id_siswa: idSiswaItem,
-          nama: q.nama || "",
-          kelas: q.kelas || "",
-          jam_pagi: q.jam_pagi || (q.sesi === "PAGI" ? q.jam : null),
-          status_pagi: q.status_pagi || (q.sesi === "PAGI" ? q.status_presensi : null),
-          jam_siang: q.jam_siang || (q.sesi === "SIANG" ? q.jam : null),
-          status_siang: q.status_siang || (q.sesi === "SIANG" ? q.status_presensi : null),
-          status_akhir: statusVal,
-          status_kehadiran: normalizeStatusKehadiranCheck(statusVal)
-        };
-      })
-      .filter(Boolean);
-
-    if (payload.length === 0) {
-      alert("Data siswa pada antrean belum cocok dengan UUID tabel siswa di Server. Pastikan data siswa sudah tersinkron ke Server.");
+  __syncQueueInFlight = (async () => {
+    const queueData = await getAllQueueFromDB();
+    const infoEl = document.getElementById("sync-info-text");
+    if (!Array.isArray(queueData) || queueData.length === 0) {
+      if (infoEl) infoEl.innerText = "Antrean kosong (semua data tersimpan).";
       return;
     }
 
-    const { error } = await supabaseClient
-      .from("absensi_harian")
-      .upsert(payload, { onConflict: "sekolah_id,siswa_id,tanggal" });
+    const schoolCtx = await resolveSchoolProfileByNpsn();
+    if (!schoolCtx.npsn && !schoolCtx.sekolahId) {
+      alert("NPSN sekolah aktif belum terbaca. Buka aplikasi dari Portal Sekolah atau lengkapi NPSN.");
+      return;
+    }
 
-    if (!error) {
-      const tx = db.transaction("attendance_queue", "readwrite");
-      const store = tx.objectStore("attendance_queue");
-      syncedQueueIds.forEach((qid) => store.delete(qid));
+    try {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const siswaUuidMap = await resolveSiswaUuidMapForSync(schoolCtx.npsn, schoolCtx.sekolahId, queueData);
 
-      tx.oncomplete = () => {
-        updateQueueCountUI();
+      let skippedNoUuid = 0;
+      const syncedQueueIds = [];
+
+      const payload = queueData
+        .map((q) => {
+          const npsnItem = String(q.npsn || schoolCtx.npsn || "").trim();
+          const idSiswaItem = String(q.id_siswa || q.kode_qr || "").trim();
+          const idSiswaUpper = idSiswaItem.toUpperCase();
+          const tglItem = formatCleanDateLocal(q.tanggal);
+          if (!idSiswaItem || !tglItem) return null;
+
+          const resolvedSchoolId = String(q.sekolah_id || schoolCtx.sekolahId || "").trim();
+          const candidateUuid = String(
+            q.siswa_id ||
+            siswaUuidMap.get(idSiswaUpper) ||
+            siswaUuidMap.get(String(q.kode_qr || "").trim().toUpperCase()) ||
+            siswaUuidMap.get(String(q.nisn || "").trim().toUpperCase()) ||
+            ""
+          ).trim();
+
+          if (!resolvedSchoolId || !candidateUuid || !uuidRegex.test(candidateUuid)) {
+            skippedNoUuid += 1;
+            return null;
+          }
+
+          const statusVal = String(q.status_akhir || q.status_presensi || "HADIR").trim().toUpperCase();
+          if (q.queue_id) syncedQueueIds.push(q.queue_id);
+
+          return {
+            log_id: `${npsnItem || resolvedSchoolId}_${tglItem}_${idSiswaItem}`,
+            npsn: npsnItem || null,
+            sekolah_id: resolvedSchoolId,
+            siswa_id: candidateUuid,
+            tanggal: tglItem,
+            id_siswa: idSiswaItem,
+            nama: q.nama || "",
+            kelas: q.kelas || "",
+            jam_pagi: q.jam_pagi || (q.sesi === "PAGI" ? q.jam : null),
+            status_pagi: q.status_pagi || (q.sesi === "PAGI" ? q.status_presensi : null),
+            jam_siang: q.jam_siang || (q.sesi === "SIANG" ? q.jam : null),
+            status_siang: q.status_siang || (q.sesi === "SIANG" ? q.status_presensi : null),
+            status_akhir: statusVal,
+            status_kehadiran: normalizeStatusKehadiranCheck(statusVal)
+          };
+        })
+        .filter(Boolean);
+
+      if (payload.length === 0) {
+        alert("Data siswa pada antrean belum cocok dengan UUID tabel siswa di Server. Pastikan data siswa sudah tersinkron ke Server.");
+        return;
+      }
+
+      const { error } = await supabaseClient
+        .from("absensi_harian")
+        .upsert(payload, { onConflict: "sekolah_id,siswa_id,tanggal" });
+
+      if (!error) {
+        if (syncedQueueIds.length > 0 && db) {
+          const tx = db.transaction("attendance_queue", "readwrite");
+          const store = tx.objectStore("attendance_queue");
+          syncedQueueIds.forEach((qid) => store.delete(qid));
+
+          await new Promise((resolve) => {
+            tx.oncomplete = resolve;
+            tx.onerror = resolve;
+          });
+        }
+
+        if (typeof updateQueueCountUI === "function") updateQueueCountUI();
         if (infoEl) {
           infoEl.innerText =
             skippedNoUuid > 0
               ? `Terkirim ${payload.length} data (${skippedNoUuid} menunggu sinkron siswa).`
               : "Berhasil terkirim ke Server!";
         }
-      };
-    } else {
-      console.error("Server Error:", error);
-      alert("Gagal mengirim ke Server: " + error.message);
-      if (infoEl) infoEl.innerText = "Gagal sinkron. Cek RLS / Koneksi.";
+      } else {
+        console.error("Server Error:", error);
+        alert("Gagal mengirim ke Server: " + error.message);
+        if (infoEl) infoEl.innerText = "Gagal sinkron. Cek RLS / Koneksi.";
+      }
+    } catch (e) {
+      console.error("Gagal sinkron ke Server:", e);
+      alert("Terjadi kesalahan saat pengiriman data.");
     }
-  } catch (e) {
-    console.error("Gagal sinkron ke Server:", e);
-    alert("Terjadi kesalahan saat pengiriman data.");
+  })();
+
+  try {
+    return await __syncQueueInFlight;
+  } finally {
+    __syncQueueInFlight = null;
   }
 }
