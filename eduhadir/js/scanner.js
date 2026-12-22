@@ -280,6 +280,7 @@ async function initScanner() {
   if (holidayInfo.isHoliday) {
     await stopCamera();
     renderScannerHolidayBanner(activeDateStr, holidayInfo);
+    syncHolidaySessionBannerSafe();
     return;
   }
 
@@ -400,6 +401,7 @@ async function onScanSuccess(text) {
     alert(`Presensi Ditolak! Tanggal ${dateStr} adalah LIBUR (${holidayInfo.label}).`);
     await stopCamera();
     renderScannerHolidayBanner(dateStr, holidayInfo);
+    syncHolidaySessionBannerSafe();
     setTimeout(() => { isProcessingScan = false; }, 1500);
     return;
   }
@@ -537,51 +539,26 @@ async function onScanSuccess(text) {
   };
 }
 
-window.syncServerHolidayDatesSafe = syncServerHolidayDatesSafe;
-window.getScannerHolidayInfo = getScannerHolidayInfo;
-window.renderScannerHolidayBanner = renderScannerHolidayBanner;
-
-
-
 function getHolidayBannerDateSafe() {
   if (typeof isManualTimeMode !== "undefined" && isManualTimeMode && customScanDateOverride) {
-    const raw = String(customScanDateOverride).trim();
-    const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    const match = String(customScanDateOverride).trim().match(/^(\d{4}-\d{2}-\d{2})/);
     if (match) return match[1];
   }
-  if (typeof getScannerTodayStr === "function") {
-    return getScannerTodayStr();
-  }
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return getScannerTodayStr();
 }
 
 function getHolidayBannerInfoSafe(dateStr) {
-  const cleanDate = String(dateStr || "").trim();
+  const cleanDate = normalizeScannerDateStr(dateStr);
   if (!cleanDate) return { isHoliday: false, label: "", isSunday: false };
 
-  if (typeof getScannerHolidayInfo === "function") {
-    try {
-      const info = getScannerHolidayInfo(cleanDate);
-      if (info && info.isHoliday) {
-        return {
-          isHoliday: true,
-          label: String(info.label || "Hari Libur Sekolah").trim(),
-          isSunday: Boolean(info.isSunday)
-        };
-      }
-    } catch (_) {}
+  const info = getScannerHolidayInfo(cleanDate);
+  if (info && info.isHoliday) {
+    return {
+      isHoliday: true,
+      label: String(info.label || "Hari Libur Sekolah").trim(),
+      isSunday: Boolean(info.isSunday)
+    };
   }
-
-  const dt = new Date(`${cleanDate}T00:00:00`);
-  const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
-  if (isSunday) {
-    return { isHoliday: true, label: "Hari Minggu (Libur)", isSunday: true };
-  }
-
   return { isHoliday: false, label: "", isSunday: false };
 }
 
@@ -605,14 +582,19 @@ function findScannerStatusBannerElements() {
 
   const btnCamText = document.getElementById("btn-camera-text");
   const camBtn = btnCamText ? (btnCamText.closest("button") || btnCamText.parentElement) : null;
-  const area = camBtn ? (camBtn.parentElement || document) : document;
+  const sectionScope = camBtn ? (camBtn.closest("section, article, .rounded-2xl, .rounded-3xl") || document) : document;
 
-  area.querySelectorAll("span, div, p, small, badge").forEach((el) => {
-    if (el.children.length > 0) return;
-    const txt = String(el.textContent || "").trim().toLowerCase();
-    if (["terlambat", "hadir", "libur", "pagi", "siang", "tutup", "non-aktif"].includes(txt)) {
-      candidates.add(el);
-    }
+  const scanTargets = [sectionScope, document];
+  const labels = ["terlambat", "hadir", "libur", "pagi", "siang", "tutup", "non-aktif"];
+
+  scanTargets.forEach((root) => {
+    root.querySelectorAll("span, div, p, small, button, badge").forEach((el) => {
+      if (el.id === "btn-camera-text" || el.closest("button")?.id === "btn-camera-toggle") return;
+      const txt = String(el.textContent || "").trim().toLowerCase();
+      if (labels.includes(txt) && el.querySelectorAll("span, div, p, button").length === 0) {
+        candidates.add(el);
+      }
+    });
   });
 
   return Array.from(candidates);
@@ -623,8 +605,8 @@ function applyHolidayBadgeStyle(el, labelText) {
   if (!el.dataset.origClassName) {
     el.dataset.origClassName = el.className;
   }
-  if (!el.dataset.origText) {
-    el.dataset.origText = el.textContent;
+  if (!el.dataset.origHtml) {
+    el.dataset.origHtml = el.innerHTML;
   }
 
   el.textContent = "LIBUR";
@@ -641,8 +623,9 @@ function restoreHolidayBadgeStyle(el) {
     el.className = el.dataset.origClassName;
     delete el.dataset.origClassName;
   }
-  if (Object.prototype.hasOwnProperty.call(el.dataset, "origText")) {
-    delete el.dataset.origText;
+  if (Object.prototype.hasOwnProperty.call(el.dataset, "origHtml")) {
+    el.innerHTML = el.dataset.origHtml;
+    delete el.dataset.origHtml;
   }
 }
 
@@ -661,31 +644,35 @@ function syncHolidaySessionBannerSafe() {
 }
 
 function wrapRefreshRealtimeSessionUISafe() {
-  if (typeof window.refreshRealtimeSessionUI !== "function") return;
-  if (window.refreshRealtimeSessionUI.__holidayWrapped) return;
+  try {
+    if (typeof window.refreshRealtimeSessionUI !== "function") return;
+    if (window.refreshRealtimeSessionUI.__holidayWrapped) return;
 
-  const originalFn = window.refreshRealtimeSessionUI;
-  const wrappedFn = function (...args) {
-    const result = originalFn.apply(this, args);
-    syncHolidaySessionBannerSafe();
-    return result;
-  };
-  wrappedFn.__holidayWrapped = true;
-  window.refreshRealtimeSessionUI = wrappedFn;
+    const originalFn = window.refreshRealtimeSessionUI;
+    const wrappedFn = function (...args) {
+      const result = originalFn.apply(this, args);
+      syncHolidaySessionBannerSafe();
+      return result;
+    };
+    wrappedFn.__holidayWrapped = true;
+    window.refreshRealtimeSessionUI = wrappedFn;
+  } catch (_) {}
 }
 
 function wrapSyncServerHolidayDatesSafe() {
-  if (typeof window.syncServerHolidayDatesSafe !== "function") return;
-  if (window.syncServerHolidayDatesSafe.__bannerWrapped) return;
+  try {
+    if (typeof window.syncServerHolidayDatesSafe !== "function") return;
+    if (window.syncServerHolidayDatesSafe.__bannerWrapped) return;
 
-  const originalSync = window.syncServerHolidayDatesSafe;
-  const wrappedSync = async function (...args) {
-    const result = await originalSync.apply(this, args);
-    syncHolidaySessionBannerSafe();
-    return result;
-  };
-  wrappedSync.__bannerWrapped = true;
-  window.syncServerHolidayDatesSafe = wrappedSync;
+    const originalSync = window.syncServerHolidayDatesSafe;
+    const wrappedSync = async function (...args) {
+      const result = await originalSync.apply(this, args);
+      syncHolidaySessionBannerSafe();
+      return result;
+    };
+    wrappedSync.__bannerWrapped = true;
+    window.syncServerHolidayDatesSafe = wrappedSync;
+  } catch (_) {}
 }
 
 function initHolidayBannerObserverSafe() {
@@ -709,5 +696,8 @@ function initHolidayBannerObserverSafe() {
   }
 }
 
+window.syncServerHolidayDatesSafe = syncServerHolidayDatesSafe;
+window.getScannerHolidayInfo = getScannerHolidayInfo;
+window.renderScannerHolidayBanner = renderScannerHolidayBanner;
 window.syncHolidaySessionBannerSafe = syncHolidaySessionBannerSafe;
 initHolidayBannerObserverSafe();
