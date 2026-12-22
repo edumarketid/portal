@@ -480,7 +480,7 @@
         } else {
           st = normalizeStatusUpper(stdRec.status_akhir || stdRec.status_siang || stdRec.status_pagi);
         }
-        if (st === "HADIR" || st === "TERLAMBAT") countHadirVal++;
+        if (st === "HADIR") countHadirVal++;
       });
 
       const pct = studentsInCls.length > 0 ? Math.round((countHadirVal / studentsInCls.length) * 100) : 0;
