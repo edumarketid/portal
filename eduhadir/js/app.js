@@ -682,10 +682,13 @@ async function submitSchoolPinLogin() {
     }
 
     await loadSchoolSettingsFromServer(resolvedNpsn, data.sekolah_id);
+    let studentsLoaded = [];
     if (typeof autoDownloadMasterStudents === "function") {
       await autoDownloadMasterStudents();
+      studentsLoaded = Array.isArray(cachedStudents) ? cachedStudents : [];
+    } else {
+      studentsLoaded = await fetchAndStoreStudentsFromServer(resolvedNpsn, data.sekolah_id);
     }
-    const studentsLoaded = await fetchAndStoreStudentsFromServer(resolvedNpsn, data.sekolah_id);
     await loadHariLiburFromServer();
 
     const finalSchoolName = (localStorage.getItem("SCHOOL_NAME") || resolvedName || `NPSN ${resolvedNpsn}`).trim();
@@ -727,6 +730,7 @@ function normalizeStudentFromServerRow(row, fallbackNpsn, fallbackSchoolId) {
   const isActive = r.active !== undefined ? Boolean(r.active) : !statusRaw.includes("non");
 
   return {
+    db_id: r.id || null,
     npsn: npsnVal,
     sekolah_id: schoolIdVal || null,
     id_siswa: idSiswaVal,
@@ -831,6 +835,9 @@ async function promptDirectSchoolLoginIfNeeded() {
     localStorage.removeItem("SCHOOL_PIN_VERIFIED");
     localStorage.removeItem("SCHOOL_ID");
     localStorage.removeItem("SCHOOL_NAME");
+    currentUserRole = "PETUGAS";
+    localStorage.setItem("USER_ROLE", "PETUGAS");
+    if (typeof updateRoleUI === "function") updateRoleUI();
     if (typeof ACTIVE_SCHOOL_ID !== "undefined") {
       ACTIVE_SCHOOL_ID = "";
     }
@@ -1597,7 +1604,7 @@ async function previewCSVFile() {
         <div class="p-1.5 bg-white rounded-lg border border-gray-100 flex flex-col gap-0.5">
           <div class="flex items-center justify-between">
             <b>${idx + 1}. ${s.nama}</b>
-            <span class="text-[9px] font-extrabold text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded">${s.kelas}</span>
+            <span class="text-[9px] font-extrabold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">${s.kelas}</span>
           </div>
           <div class="text-[9px] text-gray-500 flex justify-between gap-2">
             <span>ID: ${s.id_siswa} | QR: ${s.kode_qr || buildUniqueQrCode(npsn, s.id_siswa, 3)} | NIS/NIPD: ${resolveNisNipd(s)}</span>
@@ -2228,7 +2235,7 @@ function renderEditStudentsList() {
         <div class="min-w-0 flex-1">
           <div class="flex items-center space-x-1.5">
             <h4 class="font-bold text-xs text-gray-900 truncate">${s.nama}</h4>
-            <span class="px-1.5 py-0.2 rounded text-[8px] font-extrabold ${isActive ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}">
+            <span class="px-1.5 py-0.5 rounded text-[8px] font-extrabold ${isActive ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}">
               ${isActive ? "Aktif" : "Non-Aktif"}
             </span>
           </div>
@@ -2910,8 +2917,11 @@ if (!window.__finalisasiAbsensiTimer) {
 window.addEventListener("online", () => {
   if (!isSchoolPinVerifiedForSession()) return;
   syncQueueToGAS();
-  if (typeof autoDownloadMasterStudents === "function") autoDownloadMasterStudents();
-  fetchAndStoreStudentsFromServer();
+  if (typeof autoDownloadMasterStudents === "function") {
+    autoDownloadMasterStudents();
+  } else {
+    fetchAndStoreStudentsFromServer();
+  }
   loadHariLiburFromServer();
   loadSchoolSettingsFromServer();
   checkAndFinalizeAttendanceAfterCutoff();
@@ -2924,7 +2934,9 @@ window.addEventListener("DOMContentLoaded", () => {
 });
 
 window.onload = async () => {
-  const storedRole = localStorage.getItem("USER_ROLE");
+  const activeNpsnInit = getCurrentNpsn();
+  const scopedRoleKey = activeNpsnInit ? `USER_ROLE_${activeNpsnInit}` : "";
+  const storedRole = (scopedRoleKey && localStorage.getItem(scopedRoleKey)) || localStorage.getItem("USER_ROLE");
   if (storedRole) currentUserRole = storedRole;
   updateRoleUI();
 
@@ -2952,8 +2964,9 @@ window.onload = async () => {
     await loadSchoolSettingsFromServer();
     if (typeof autoDownloadMasterStudents === "function") {
       await autoDownloadMasterStudents(todayRealStr);
+    } else {
+      await fetchAndStoreStudentsFromServer();
     }
-    await fetchAndStoreStudentsFromServer();
     await loadHariLiburFromServer();
     await checkAndFinalizeAttendanceAfterCutoff();
   } else if (!navigator.onLine && hasSchoolSession) {
