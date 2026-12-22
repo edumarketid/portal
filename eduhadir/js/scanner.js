@@ -412,6 +412,32 @@ function findMatchedStudentFromScan(rawText, npsn, allLocalStudents = []) {
   return matchWithNpsn(true) || matchWithNpsn(false) || null;
 }
 
+function computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang = "", fallback = "ALPA") {
+  const p = String(statusPagi || "").trim().toUpperCase();
+  const s = String(statusSiang || "").trim().toUpperCase();
+  const hasJamSiang = Boolean(String(jamSiang || "").trim());
+
+  // Sesi siang HADIR menjadi penentu utama status_akhir
+  if (s === "HADIR") return "HADIR";
+
+  // Sudah pagi (HADIR/TERLAMBAT), tetapi siang ALPA/BELUM/kosong -> BOLOS
+  if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || s === "BELUM" || s === "" || !hasJamSiang)) {
+    return "BOLOS";
+  }
+
+  // Keduanya IZIN / SAKIT / KEGIATAN (atau salah satu kosong)
+  if (p === "IZIN" && (s === "IZIN" || s === "")) return "IZIN";
+  if (p === "SAKIT" && (s === "SAKIT" || s === "")) return "SAKIT";
+  if ((p === "KEGIATAN" || p === "KEG") && (s === "KEGIATAN" || s === "KEG" || s === "")) {
+    return "KEGIATAN";
+  }
+
+  // Default ALPA jika pagi & siang sama-sama ALPA/BELUM
+  if (p === "ALPA" && (s === "ALPA" || s === "BELUM" || s === "")) return "ALPA";
+
+  return s || p || fallback;
+}
+
 async function onScanSuccess(text) {
   if (isProcessingScan) return;
   isProcessingScan = true;
@@ -428,7 +454,7 @@ async function onScanSuccess(text) {
   if (isManualTimeMode && customScanDateOverride && customScanTimeOverride) {
     dateStr = normalizeScannerDateStr(customScanDateOverride);
     timeStr = customScanTimeOverride;
-    nowDateObj = new Date(dateStr + "T00:00:00");
+    nowDateObj = new Date(`${dateStr}T12:00:00`);
   }
 
   const holidayInfo = getScannerHolidayInfo(dateStr);
@@ -509,10 +535,7 @@ async function onScanSuccess(text) {
         statusSiang = computedStatus;
       }
 
-      let statusAkhir = computedStatus;
-      if (existing && existing.status_pagi && currentScanSession === "SIANG") {
-        statusAkhir = existing.status_pagi;
-      }
+      const statusAkhir = computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang, computedStatus);
 
       const record = {
         queue_id: queueId,
@@ -543,7 +566,11 @@ async function onScanSuccess(text) {
       fetchedTodayAttendance.push(record);
 
       if (navigator.onLine) {
-        syncQueueAndFinalizeSafe();
+        try {
+          await syncQueueAndFinalizeSafe();
+        } catch (err) {
+          console.warn("Sinkronisasi antrean tertunda:", err);
+        }
       }
 
       document.getElementById("res-nama").innerText = student.nama;
