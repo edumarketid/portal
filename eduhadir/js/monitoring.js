@@ -68,6 +68,27 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
+  function normalizeStatusUpper(val) {
+    return String(val || "").trim().toUpperCase();
+  }
+
+  function computeMonitoringStatusAkhir(statusPagi, statusSiang, jamSiang = "", fallback = "") {
+    const p = normalizeStatusUpper(statusPagi);
+    const s = normalizeStatusUpper(statusSiang);
+    const f = normalizeStatusUpper(fallback);
+    const hasJamSiang = Boolean(String(jamSiang || "").trim());
+
+    if (s === "HADIR") return "HADIR";
+    if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || s === "BELUM" || s === "" || !hasJamSiang) && f === "BOLOS") {
+      return "BOLOS";
+    }
+    if (p === "IZIN" && (s === "IZIN" || s === "")) return "IZIN";
+    if (p === "SAKIT" && (s === "SAKIT" || s === "")) return "SAKIT";
+    if ((p === "KEGIATAN" || p === "KEG") && (s === "KEGIATAN" || s === "KEG" || s === "")) return "KEGIATAN";
+    if (p === "ALPA" && (s === "ALPA" || s === "BELUM" || s === "")) return "ALPA";
+    return f || s || p || "ALPA";
+  }
+
   async function getScopedAttendanceRecordsForDateSafe(targetDate) {
     const activeNpsn = getActiveNpsnSafe();
     const activeSchoolId = getActiveSchoolIdSafe();
@@ -115,7 +136,7 @@
 
     const dedup = new Map();
     merged.forEach((r) => {
-      const idS = String(r.id_siswa || r.siswa_id || "").trim().toUpperCase();
+      const idS = normalizeStatusUpper(r.id_siswa || r.siswa_id);
       if (!idS) return;
       dedup.set(idS, {
         ...r,
@@ -128,146 +149,86 @@
   }
 
   async function renderDashboardView() {
-  const scopedStudents = getScopedActiveStudentsSafe();
-  if (scopedStudents.length === 0 && typeof loadStudentsView === "function") {
-    await loadStudentsView();
-  }
-
-  const dateInputEl = document.getElementById("dashboard-date-filter");
-  const realTodayStr = getRealTodayDateStr();
-
-  const rawDateVal = dateInputEl ? dateInputEl.value : realTodayStr;
-  const targetDate = formatCleanDateLocal(rawDateVal) || realTodayStr;
-
-  if (dateInputEl) dateInputEl.value = targetDate;
-
-  const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
-  const activeStudents = getScopedActiveStudentsSafe();
-
-  // Map record per id_siswa (khusus targetDate) agar tidak ganda / meleset
-  const recordByStudentId = new Map();
-  for (const r of rawRecords || []) {
-    const recDate = r.tanggal ? formatCleanDateLocal(r.tanggal) : targetDate;
-    if (recDate !== targetDate) continue;
-    const key = String(r.id_siswa || "").trim().toUpperCase();
-    if (!key) continue;
-    recordByStudentId.set(key, r);
-  }
-
-  const totalStd = activeStudents.length;
-  let countHadir = 0;
-  let countTerlambat = 0; // Tindak lanjut (dari status_pagi)
-  let countBolos = 0;     // Tindak lanjut (dari status_akhir)
-  let countIzin = 0;
-  let countSakit = 0;
-  let countKegiatan = 0;
-
-  activeStudents.forEach((std) => {
-    const key = String(std.id_siswa || "").trim().toUpperCase();
-    const rec = recordByStudentId.get(key);
-    if (!rec) return;
-
-    const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
-    const stSiang = String(rec.status_siang || "").trim().toUpperCase();
-    const stAkhir = String(
-      rec.status_akhir || rec.status_kehadiran || rec.status_presensi || ""
-    ).trim().toUpperCase();
-
-    // 1. HADIR (dasar pengurang ALPA; termasuk TERLAMBAT/IZIN/SAKIT/ALPA pagi jika siang HADIR)
-    if (stAkhir === "HADIR" || stSiang === "HADIR") {
-      countHadir++;
+    const scopedStudents = getScopedActiveStudentsSafe();
+    if (scopedStudents.length === 0 && typeof loadStudentsView === "function") {
+      await loadStudentsView();
     }
 
-    // 2. Indikasi Tindak Lanjut (tidak mengurangi ALPA)
-    if (stPagi === "TERLAMBAT") {
-      countTerlambat++;
+    const dateInputEl = document.getElementById("dashboard-date-filter");
+    const realTodayStr = getRealTodayDateStr();
+
+    const rawDateVal = dateInputEl ? dateInputEl.value : realTodayStr;
+    const targetDate = formatCleanDateLocal(rawDateVal) || realTodayStr;
+    if (dateInputEl) dateInputEl.value = targetDate;
+
+    const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
+    const activeStudents = getScopedActiveStudentsSafe();
+
+    const recordByStudentId = new Map();
+    for (const r of rawRecords || []) {
+      const recDate = r.tanggal ? formatCleanDateLocal(r.tanggal) : targetDate;
+      if (recDate !== targetDate) continue;
+      const key = normalizeStatusUpper(r.id_siswa);
+      if (!key) continue;
+      recordByStudentId.set(key, r);
     }
-    if (stAkhir === "BOLOS") {
-      countBolos++;
-    }
 
-    // 3. Kategori non-hadir lain (hanya jika bukan HADIR)
-    if (stAkhir !== "HADIR" && stSiang !== "HADIR") {
-      if (stAkhir === "IZIN") countIzin++;
-      else if (stAkhir === "SAKIT") countSakit++;
-      else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") countKegiatan++;
-    }
-  });
+    const totalStd = activeStudents.length;
+    let countHadir = 0;
+    let countTerlambat = 0; // Tindak lanjut (status_pagi)
+    let countBolos = 0;     // Tindak lanjut (status_akhir)
+    let countIzin = 0;
+    let countSakit = 0;
+    let countKegiatan = 0;
 
-  // Rumus ALPA: Total Siswa Aktif - HADIR (TERLAMBAT & BOLOS tidak mengurangi ALPA)
-  const countAlpa = Math.max(0, totalStd - countHadir);
-  const hadirPct = totalStd > 0 ? Math.round((countHadir / totalStd) * 100) : 0;
+    activeStudents.forEach((std) => {
+      const rec = recordByStudentId.get(normalizeStatusUpper(std.id_siswa));
+      if (!rec) return;
 
-  // Update kartu / ringkasan jika elemen tersedia
-  const setText = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = String(val);
-  };
+      const stPagi = normalizeStatusUpper(rec.status_pagi);
+      const stSiang = normalizeStatusUpper(rec.status_siang);
+      const stAkhir = normalizeStatusUpper(rec.status_akhir || rec.status_kehadiran || rec.status_presensi);
 
-  setText("dash-count-hadir", countHadir);
-  setText("dash-count-terlambat", countTerlambat);
-  setText("dash-count-alpa", countAlpa);
-  setText("dash-count-bolos", countBolos);
-  setText("dash-count-izin", countIzin);
-  setText("dash-count-sakit", countSakit);
-  setText("dash-count-kegiatan", countKegiatan);
-  setText("dash-pct-hadir", `${hadirPct}%`);
-  setText("dash-summary-hadir", `${countHadir} dari ${totalStd} Siswa Hadir`);
+      // HADIR sebagai dasar pengurang ALPA
+      if (stAkhir === "HADIR" || stSiang === "HADIR") {
+        countHadir++;
+      }
 
-  return {
-    targetDate,
-    totalStd,
-    countHadir,
-    countTerlambat,
-    countAlpa,
-    countBolos,
-    countIzin,
-    countSakit,
-    countKegiatan,
-    hadirPct
-  };
-}
+      // Indikasi Tindak Lanjut (tidak mengurangi ALPA)
+      if (stPagi === "TERLAMBAT") {
+        countTerlambat++;
+      }
+      if (stAkhir === "BOLOS") {
+        countBolos++;
+      }
 
-const stAkhir = String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "").trim().toUpperCase();
-const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
-const stSiang = String(rec.status_siang || "").trim().toUpperCase();
-
-// 1. HADIR (dasar pengurang ALPA)
-if (stAkhir === "HADIR" || stSiang === "HADIR") {
-  countHadir++;
-}
-
-// 2. Indikasi Tindak Lanjut (tidak mengurangi ALPA)
-if (stPagi === "TERLAMBAT") {
-  countTerlambat++;
-}
-if (stAkhir === "BOLOS") {
-  countBolos++;
-}
-
-// 3. Kategori non-hadir lain (jika dipakai)
-if (stAkhir === "IZIN") {
-  countIzin++;
-} else if (stAkhir === "SAKIT") {
-  countSakit++;
-} else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") {
-  countKegiatan++;
-}
+      // Kategori non-hadir lain
+      if (stAkhir !== "HADIR" && stSiang !== "HADIR") {
+        if (stAkhir === "IZIN") countIzin++;
+        else if (stAkhir === "SAKIT") countSakit++;
+        else if (stAkhir === "KEGIATAN" || stAkhir === "KEG") countKegiatan++;
+      }
     });
 
+    // Rumus ALPA: Total Siswa Aktif - HADIR (TERLAMBAT & BOLOS tidak mengurangi ALPA)
+    const countAlpa = Math.max(0, totalStd - countHadir);
     const pctHadir = totalStd > 0 ? Math.round((countHadir / totalStd) * 100) : 0;
 
     const setElText = (id, val) => {
       const el = document.getElementById(id);
-      if (el) el.innerText = val;
+      if (el) el.innerText = String(val);
     };
 
     setElText("dash-pct-total", `${pctHadir}%`);
     setElText("dash-pct-sub", `${countHadir} dari ${totalStd} Siswa Hadir`);
+    setElText("dash-pct-hadir", `${pctHadir}%`);
+    setElText("dash-summary-hadir", `${countHadir} dari ${totalStd} Siswa Hadir`);
     setElText("dash-count-hadir", countHadir);
     setElText("dash-count-terlambat", countTerlambat);
     setElText("dash-count-alpa", countAlpa);
     setElText("dash-count-bolos", countBolos);
+    setElText("dash-count-izin", countIzin);
+    setElText("dash-count-sakit", countSakit);
     setElText("dash-count-izinsakit", countIzin + countSakit);
     setElText("dash-count-kegiatan", countKegiatan);
 
@@ -283,22 +244,25 @@ if (stAkhir === "IZIN") {
     const realTodayStr = getRealTodayDateStr();
     const dateEl = document.getElementById("dashboard-date-filter");
     const targetDate = formatCleanDateLocal(dateEl ? dateEl.value : realTodayStr) || realTodayStr;
-    const selectedClass = document.getElementById("dash-filter-class") ? document.getElementById("dash-filter-class").value : "ALL";
-    const selectedStatus = document.getElementById("dash-filter-status") ? document.getElementById("dash-filter-status").value : "ALL";
-    const searchQ = document.getElementById("dash-search-student") ? document.getElementById("dash-search-student").value.toLowerCase() : "";
+    const selectedClass = document.getElementById("dash-filter-class")?.value || "ALL";
+    const selectedStatus = normalizeStatusUpper(document.getElementById("dash-filter-status")?.value || "ALL");
+    const searchQ = (document.getElementById("dash-search-student")?.value || "").toLowerCase();
 
     const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
     const container = document.getElementById("dash-student-table-container");
     if (!container) return;
 
     const activeStudents = getScopedActiveStudentsSafe();
+    const recMap = new Map(rawRecords.map((r) => [normalizeStatusUpper(r.id_siswa), r]));
 
     const filtered = activeStudents.filter((std) => {
       const matchClass = selectedClass === "ALL" || std.kelas === selectedClass;
       const matchQ = (std.nama || "").toLowerCase().includes(searchQ) || (std.id_siswa || "").toLowerCase().includes(searchQ);
 
-      const rec = rawRecords.find((r) => String(r.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase());
-      const status = rec ? String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "HADIR").toUpperCase() : "ALPA";
+      const rec = recMap.get(normalizeStatusUpper(std.id_siswa));
+      const status = rec
+        ? normalizeStatusUpper(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || rec.status_siang || rec.status_pagi || "ALPA")
+        : "ALPA";
       const matchStatus = selectedStatus === "ALL" || status === selectedStatus;
 
       return matchClass && matchQ && matchStatus;
@@ -310,8 +274,10 @@ if (stAkhir === "IZIN") {
     }
 
     container.innerHTML = filtered.map((std) => {
-      const rec = rawRecords.find((r) => String(r.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase());
-      const status = rec ? String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "HADIR").toUpperCase() : "ALPA";
+      const rec = recMap.get(normalizeStatusUpper(std.id_siswa));
+      const status = rec
+        ? normalizeStatusUpper(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || rec.status_siang || rec.status_pagi || "ALPA")
+        : "ALPA";
       const jamScan = rec ? (rec.jam_pagi || rec.jam_siang || rec.jam || "-") : "-";
 
       let badgeStyle = "bg-gray-100 text-gray-700";
@@ -335,7 +301,7 @@ if (stAkhir === "IZIN") {
   }
 
   function showStudentDetailModal(idSiswa) {
-    const std = getScopedActiveStudentsSafe().find((s) => s.id_siswa === idSiswa);
+    const std = getScopedActiveStudentsSafe().find((s) => normalizeStatusUpper(s.id_siswa) === normalizeStatusUpper(idSiswa));
     if (!std) return;
 
     document.getElementById("modal-std-name").innerText = std.nama;
@@ -355,7 +321,7 @@ if (stAkhir === "IZIN") {
     const rec = [...todayArr, ...histArr].find(
       (r) =>
         isRecordInActiveSchoolScopeSafe(r) &&
-        String(r.id_siswa).trim().toUpperCase() === String(idSiswa).trim().toUpperCase() &&
+        normalizeStatusUpper(r.id_siswa) === normalizeStatusUpper(idSiswa) &&
         formatCleanDateLocal(r.tanggal) === targetDate
     );
 
@@ -365,7 +331,7 @@ if (stAkhir === "IZIN") {
         <p>Tanggal: <b>${rec.tanggal}</b></p>
         <p>Jam Pagi: <b>${rec.jam_pagi || "-"}</b> | Jam Siang: <b>${rec.jam_siang || "-"}</b></p>
         <p>Status Pagi: <b>${rec.status_pagi || "-"}</b> | Status Siang: <b>${rec.status_siang || "-"}</b></p>
-        <p>Status Akhir Presensi: <b class="text-blue-700">${rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "HADIR"}</b></p>
+        <p>Status Akhir Presensi: <b class="text-blue-700">${rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "ALPA"}</b></p>
       `;
     } else {
       contentEl.innerHTML = `<p class="text-rose-600 font-bold">Belum Melakukan Absensi / Tanpa Keterangan (Alpa)</p>`;
@@ -392,41 +358,44 @@ if (stAkhir === "IZIN") {
     const realTodayStr = getRealTodayDateStr();
     const dateEl = document.getElementById("monitoring-date-filter");
     const targetDate = formatCleanDateLocal(dateEl ? dateEl.value : realTodayStr) || realTodayStr;
-    const selectedClass = document.getElementById("monitoring-class-filter").value;
-    const selectedSessionFilter = document.getElementById("monitoring-session-filter").value;
-    const selectedStatusFilter = document.getElementById("monitoring-status-filter").value || "ALL";
+    const selectedClass = document.getElementById("monitoring-class-filter")?.value || "ALL";
+    const selectedSessionFilter = normalizeStatusUpper(document.getElementById("monitoring-session-filter")?.value || "PAGI");
+    const selectedStatusFilter = normalizeStatusUpper(document.getElementById("monitoring-status-filter")?.value || "ALL");
 
     const rawRecords = await getScopedAttendanceRecordsForDateSafe(targetDate);
     const activeStudents = getScopedActiveStudentsSafe();
     const classStudents = activeStudents.filter((s) => selectedClass === "ALL" || s.kelas === selectedClass);
+    const recMap = new Map(rawRecords.map((r) => [normalizeStatusUpper(r.id_siswa), r]));
 
     let hadir = 0;
     let terlambat = 0;
+    let bolos = 0;
     let alpa = 0;
     let sakit = 0;
     let izin = 0;
     let kegiatan = 0;
     const filteredActionStudents = [];
 
-    const dateObj = new Date(targetDate + "T00:00:00");
+    const dateObj = new Date(`${targetDate}T12:00:00`);
     const timeConfig = getTodayTimeConfig(dateObj);
     const now = new Date();
     const nowStr = padZeroTime(now.toTimeString().split(" ")[0]);
     const isPastSiangLimit = targetDate < realTodayStr || (targetDate === realTodayStr && nowStr >= timeConfig.sLimit + ":01");
 
     classStudents.forEach((std) => {
-      const stdRec = rawRecords.find(
-        (r) =>
-          String(r.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase() &&
-          formatCleanDateLocal(r.tanggal) === targetDate
-      );
+      const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
+      const stPagi = normalizeStatusUpper(stdRec?.status_pagi);
+      const stSiang = normalizeStatusUpper(stdRec?.status_siang);
+      const stAkhir = normalizeStatusUpper(stdRec?.status_akhir || stdRec?.status_kehadiran || stdRec?.status_presensi);
 
       let targetStatus = "";
       if (stdRec) {
         if (selectedSessionFilter === "PAGI") {
-          targetStatus = String(stdRec.status_pagi || stdRec.status_kehadiran || stdRec.status_akhir || "").toUpperCase();
+          targetStatus = stPagi || stAkhir;
         } else if (selectedSessionFilter === "SIANG") {
-          targetStatus = String(stdRec.status_siang || stdRec.status_kehadiran || stdRec.status_akhir || "").toUpperCase();
+          targetStatus = stSiang || stAkhir;
+        } else {
+          targetStatus = stAkhir || stSiang || stPagi;
         }
       }
 
@@ -434,37 +403,54 @@ if (stAkhir === "IZIN") {
 
       if (evalStatus === "HADIR") hadir++;
       else if (evalStatus === "TERLAMBAT") terlambat++;
+      else if (evalStatus === "BOLOS") bolos++;
       else if (evalStatus === "ALPA") alpa++;
       else if (evalStatus === "SAKIT") sakit++;
       else if (evalStatus === "IZIN") izin++;
       else if (evalStatus === "KEGIATAN") kegiatan++;
 
-      const matchStatus = selectedStatusFilter === "ALL" || evalStatus === selectedStatusFilter;
+      // Filter tindak lanjut: TERLAMBAT dari status_pagi; BOLOS & ALPA dari status_akhir
+      let matchStatus = selectedStatusFilter === "ALL";
+      if (!matchStatus) {
+        if (selectedStatusFilter === "TERLAMBAT") matchStatus = stPagi === "TERLAMBAT";
+        else if (selectedStatusFilter === "BOLOS") matchStatus = stAkhir === "BOLOS";
+        else if (selectedStatusFilter === "ALPA") matchStatus = stAkhir === "ALPA" || (!stdRec && isPastSiangLimit);
+        else matchStatus = evalStatus === selectedStatusFilter;
+      }
+
       if (matchStatus) {
         filteredActionStudents.push({
           student: std,
           record: stdRec || null,
-          status: targetStatus || (isPastSiangLimit ? "ALPA" : "BELUM"),
+          status: evalStatus,
           isAbsented: !!targetStatus
         });
       }
     });
 
-    document.getElementById("stat-hadir").innerText = hadir + terlambat;
-    document.getElementById("stat-terlambat").innerText = terlambat;
-    document.getElementById("stat-alpa").innerText = alpa;
-    document.getElementById("stat-sakit").innerText = sakit;
-    document.getElementById("stat-izin").innerText = izin;
-    document.getElementById("stat-kegiatan").innerText = kegiatan;
+    const setStat = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = String(val);
+    };
+
+    setStat("stat-hadir", hadir);
+    setStat("stat-terlambat", terlambat);
+    setStat("stat-bolos", bolos);
+    setStat("stat-alpa", alpa);
+    setStat("stat-sakit", sakit);
+    setStat("stat-izin", izin);
+    setStat("stat-kegiatan", kegiatan);
 
     renderPieChart(hadir, terlambat, alpa, sakit, izin, kegiatan, classStudents.length);
-    renderClassBarChartHorizontal(rawRecords, selectedSessionFilter);
+    renderClassBarChartHorizontal(rawRecords, selectedSessionFilter, targetDate);
     renderMonitoringActionListFiltered(targetDate, filteredActionStudents, isPastSiangLimit, selectedSessionFilter, selectedStatusFilter);
   }
 
-  function renderClassBarChartHorizontal(attendanceRecords, selectedSessionFilter) {
+  function renderClassBarChartHorizontal(attendanceRecords, selectedSessionFilter, targetDate = "") {
     const container = document.getElementById("classBarChartContainer");
-    const ctx = document.getElementById("classBarChart").getContext("2d");
+    const canvas = document.getElementById("classBarChart");
+    if (!container || !canvas) return;
+    const ctx = canvas.getContext("2d");
     if (myBarChart) myBarChart.destroy();
 
     const activeStudents = getScopedActiveStudentsSafe();
@@ -472,24 +458,29 @@ if (stAkhir === "IZIN") {
     const labels = [];
     const percentages = [];
 
+    const recMap = new Map(
+      (attendanceRecords || [])
+        .filter((r) => !targetDate || formatCleanDateLocal(r.tanggal) === targetDate)
+        .map((r) => [normalizeStatusUpper(r.id_siswa), r])
+    );
+
     classes.forEach((cls) => {
       const studentsInCls = activeStudents.filter((s) => s.kelas === cls);
       let countHadirVal = 0;
 
       studentsInCls.forEach((std) => {
-        const stdRec = attendanceRecords.find(
-          (r) => String(r.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase()
-        );
+        const stdRec = recMap.get(normalizeStatusUpper(std.id_siswa));
+        if (!stdRec) return;
 
-        if (stdRec) {
-          let st = "";
-          if (selectedSessionFilter === "PAGI") {
-            st = String(stdRec.status_pagi || stdRec.status_kehadiran || stdRec.status_akhir || "").toUpperCase();
-          } else if (selectedSessionFilter === "SIANG") {
-            st = String(stdRec.status_siang || stdRec.status_kehadiran || stdRec.status_akhir || "").toUpperCase();
-          }
-          if (st === "HADIR" || st === "TERLAMBAT") countHadirVal++;
+        let st = "";
+        if (selectedSessionFilter === "PAGI") {
+          st = normalizeStatusUpper(stdRec.status_pagi || stdRec.status_akhir);
+        } else if (selectedSessionFilter === "SIANG") {
+          st = normalizeStatusUpper(stdRec.status_siang || stdRec.status_akhir);
+        } else {
+          st = normalizeStatusUpper(stdRec.status_akhir || stdRec.status_siang || stdRec.status_pagi);
         }
+        if (st === "HADIR" || st === "TERLAMBAT") countHadirVal++;
       });
 
       const pct = studentsInCls.length > 0 ? Math.round((countHadirVal / studentsInCls.length) * 100) : 0;
@@ -524,8 +515,11 @@ if (stAkhir === "IZIN") {
         onClick: (e, elements) => {
           if (elements.length > 0) {
             const idx = elements[0].index;
-            document.getElementById("monitoring-class-filter").value = labels[idx];
-            updateMonitoringDashboard();
+            const clsFilter = document.getElementById("monitoring-class-filter");
+            if (clsFilter) {
+              clsFilter.value = labels[idx];
+              updateMonitoringDashboard();
+            }
           }
         }
       }
@@ -545,9 +539,12 @@ if (stAkhir === "IZIN") {
     const headerTitleEl = document.getElementById("monitoring-action-header-title");
     const activeNpsn = getActiveNpsnSafe();
 
-    headerTitleEl.innerText = "Daftar Siswa & Aksi Presensi";
-    badgeEl.innerText = `${studentItems.length} Siswa Filtered`;
-    badgeEl.className = "text-[10px] text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200";
+    if (headerTitleEl) headerTitleEl.innerText = "Daftar Siswa & Aksi Presensi";
+    if (badgeEl) {
+      badgeEl.innerText = `${studentItems.length} Siswa Filtered`;
+      badgeEl.className = "text-[10px] text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200";
+    }
+    if (!container) return;
 
     if (studentItems.length === 0) {
       container.innerHTML = `<div class="bg-gray-50 border border-gray-200 p-4 rounded-xl text-center text-xs text-gray-500 font-bold"><i class="fa-solid fa-circle-info"></i> Tidak ada siswa yang sesuai kriteria filter.</div>`;
@@ -563,6 +560,7 @@ if (stAkhir === "IZIN") {
       if (st === "HADIR") badgeStyle = "bg-emerald-100 text-emerald-800";
       else if (st === "TERLAMBAT") badgeStyle = "bg-amber-100 text-amber-800";
       else if (st === "ALPA") badgeStyle = "bg-red-100 text-red-800";
+      else if (st === "BOLOS") badgeStyle = "bg-rose-100 text-rose-800";
       else if (st === "IZIN" || st === "SAKIT") badgeStyle = "bg-indigo-100 text-indigo-800";
       else if (st === "KEGIATAN") badgeStyle = "bg-purple-100 text-purple-800";
       else if (st === "BELUM") badgeStyle = "bg-amber-50 text-amber-700 border border-amber-200";
@@ -608,15 +606,16 @@ if (stAkhir === "IZIN") {
   }
 
   async function setManualPresensiAction(idSiswa, status, targetDate) {
-    const student = getScopedActiveStudentsSafe().find((s) => s.id_siswa === idSiswa);
+    const student = getScopedActiveStudentsSafe().find((s) => normalizeStatusUpper(s.id_siswa) === normalizeStatusUpper(idSiswa));
     if (!student) return;
 
     const npsn = getActiveNpsnSafe();
     const schoolId = getActiveSchoolIdSafe();
-    const selectedSessionFilter = document.getElementById("monitoring-session-filter").value || "PAGI";
+    const selectedSessionFilter = normalizeStatusUpper(document.getElementById("monitoring-session-filter")?.value || "PAGI");
     const cleanTargetDate = formatCleanDateLocal(targetDate);
     const timeStr = padZeroTime(isManualTimeMode && customScanTimeOverride ? customScanTimeOverride : new Date().toTimeString().split(" ")[0].substring(0, 5));
-    const queueId = npsn ? `${npsn}_${cleanTargetDate}_${idSiswa}` : `${cleanTargetDate}_${idSiswa}`;
+    const normId = normalizeStatusUpper(idSiswa);
+    const queueId = npsn ? `${npsn}_${cleanTargetDate}_${normId}` : `${cleanTargetDate}_${normId}`;
 
     const todayArr = typeof fetchedTodayAttendance !== "undefined" && Array.isArray(fetchedTodayAttendance)
       ? fetchedTodayAttendance
@@ -625,7 +624,7 @@ if (stAkhir === "IZIN") {
     const existing = todayArr.find(
       (r) =>
         isRecordInActiveSchoolScopeSafe(r) &&
-        String(r.id_siswa).trim().toUpperCase() === String(idSiswa).trim().toUpperCase() &&
+        normalizeStatusUpper(r.id_siswa) === normId &&
         formatCleanDateLocal(r.tanggal) === cleanTargetDate
     );
 
@@ -642,22 +641,24 @@ if (stAkhir === "IZIN") {
       statusSiang = status;
     }
 
+    const statusAkhir = computeMonitoringStatusAkhir(statusPagi, statusSiang, jamSiang, status);
+
     const record = {
       queue_id: queueId,
       npsn,
       sekolah_id: schoolId,
       tanggal: cleanTargetDate,
       jam: timeStr,
-      id_siswa: idSiswa,
+      id_siswa: normId,
       nama: student.nama,
       kelas: student.kelas,
       sesi: selectedSessionFilter,
-      status_presensi: status,
+      status_presensi: statusAkhir,
       status_pagi: statusPagi,
       jam_pagi: jamPagi,
       status_siang: statusSiang,
       jam_siang: jamSiang,
-      status_akhir: status,
+      status_akhir: statusAkhir,
       timestamp: Date.now()
     };
 
@@ -666,7 +667,7 @@ if (stAkhir === "IZIN") {
 
     const sameKey = (r) =>
       isRecordInActiveSchoolScopeSafe(r) &&
-      String(r.id_siswa).trim().toUpperCase() === String(idSiswa).trim().toUpperCase() &&
+      normalizeStatusUpper(r.id_siswa) === normId &&
       formatCleanDateLocal(r.tanggal) === cleanTargetDate;
 
     fetchedTodayAttendance = todayArr.filter((r) => !sameKey(r));
@@ -687,14 +688,16 @@ if (stAkhir === "IZIN") {
   }
 
   function renderPieChart(hadir, terlambat, alpa, sakit, izin, kegiatan, totalStudentsCount) {
-    const ctx = document.getElementById("attendancePieChart").getContext("2d");
+    const canvas = document.getElementById("attendancePieChart");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
     if (myPieChart) myPieChart.destroy();
 
-    const totalHadirVal = hadir + terlambat;
     const effectiveTotal = totalStudentsCount || (hadir + terlambat + alpa + sakit + izin + kegiatan);
-    const percentVal = effectiveTotal > 0 ? Math.round((totalHadirVal / effectiveTotal) * 100) : 0;
+    const percentVal = effectiveTotal > 0 ? Math.round((hadir / effectiveTotal) * 100) : 0;
 
-    document.getElementById("chart-center-percent").innerText = `${percentVal}%`;
+    const centerEl = document.getElementById("chart-center-percent");
+    if (centerEl) centerEl.innerText = `${percentVal}%`;
 
     myPieChart = new Chart(ctx, {
       type: "doughnut",
@@ -706,7 +709,6 @@ if (stAkhir === "IZIN") {
     });
   }
 
-  // Ekspos fungsi global agar modul lain & onclick di index.html tetap terhubung
   window.getActiveNpsnSafe = getActiveNpsnSafe;
   window.getActiveSchoolIdSafe = getActiveSchoolIdSafe;
   window.normalizeScopeCodeSafe = normalizeScopeCodeSafe;
