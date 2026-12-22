@@ -420,17 +420,18 @@ function computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang = "", fallb
 
   if (s === "HADIR") return "HADIR";
 
-  if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || s === "BELUM" || s === "" || !hasJamSiang)) {
+  if ((p === "HADIR" || p === "TERLAMBAT") && (s === "ALPA" || (s === "BOLOS" && !hasJamSiang))) {
     return "BOLOS";
   }
 
-  if (p === "IZIN" && (s === "IZIN" || s === "")) return "IZIN";
-  if (p === "SAKIT" && (s === "SAKIT" || s === "")) return "SAKIT";
-  if ((p === "KEGIATAN" || p === "KEG") && (s === "KEGIATAN" || s === "KEG" || s === "")) {
+  if (p === "TERLAMBAT" && (!s || s === "BELUM")) return "TERLAMBAT";
+  if (p === "IZIN" || s === "IZIN") return "IZIN";
+  if (p === "SAKIT" || s === "SAKIT") return "SAKIT";
+  if (p === "KEGIATAN" || p === "KEG" || s === "KEGIATAN" || s === "KEG") {
     return "KEGIATAN";
   }
 
-  if (p === "ALPA" && (s === "ALPA" || s === "BELUM" || s === "")) return "ALPA";
+  if (s === "ALPA" && (!p || p === "ALPA" || p === "BELUM")) return "ALPA";
 
   return s || p || fallback;
 }
@@ -511,13 +512,21 @@ async function onScanSuccess(text) {
         return;
       }
 
-      const studentNpsn = student.npsn || npsn;
+      const studentNpsn = String(student.npsn || npsn || "").replace(/\s+/g, "").trim();
       const queueId = studentNpsn ? `${studentNpsn}_${dateStr}_${student.id_siswa}` : `${dateStr}_${student.id_siswa}`;
 
-      const existing = fetchedTodayAttendance.find((r) =>
-        String(r.id_siswa).trim().toUpperCase() === String(student.id_siswa).trim().toUpperCase() &&
-        formatCleanDateLocal(r.tanggal) === dateStr
-      );
+      const sameStudentDateScope = (r) => {
+        if (!r) return false;
+        const sameId =
+          String(r.id_siswa || "").trim().toUpperCase() ===
+          String(student.id_siswa || "").trim().toUpperCase();
+        const sameDate = formatCleanDateLocal(r.tanggal) === dateStr;
+        const rNpsn = String(r.npsn || "").replace(/\s+/g, "").trim();
+        const sameNpsn = !studentNpsn || !rNpsn || rNpsn === studentNpsn;
+        return sameId && sameDate && sameNpsn;
+      };
+
+      const existing = fetchedTodayAttendance.find(sameStudentDateScope);
 
       let jamPagi = existing ? (existing.jam_pagi || "") : "";
       let statusPagi = existing ? (existing.status_pagi || "") : "";
@@ -556,10 +565,7 @@ async function onScanSuccess(text) {
       await saveToAttendanceQueue(record);
       await saveToLocalHistoryDB(record);
 
-      fetchedTodayAttendance = fetchedTodayAttendance.filter((r) => !(
-        String(r.id_siswa).trim().toUpperCase() === String(student.id_siswa).trim().toUpperCase() &&
-        formatCleanDateLocal(r.tanggal) === dateStr
-      ));
+      fetchedTodayAttendance = fetchedTodayAttendance.filter((r) => !sameStudentDateScope(r));
       fetchedTodayAttendance.push(record);
 
       if (navigator.onLine) {
@@ -591,7 +597,12 @@ async function onScanSuccess(text) {
       toggleView("success");
 
       setTimeout(async () => {
-        await nextScanAndAutoStartCamera();
+        const successView = document.getElementById("view-success");
+        if (successView && !successView.classList.contains("hidden")) {
+          await nextScanAndAutoStartCamera();
+        } else {
+          isProcessingScan = false;
+        }
       }, 1800);
     } else {
       alert("Siswa tidak ditemukan!");
@@ -667,7 +678,7 @@ function applyHolidayBadgeStyle(el, labelText) {
   if (!el.dataset.origClassName) {
     el.dataset.origClassName = el.className;
   }
-  if (!el.dataset.origHtml) {
+  if (!Object.prototype.hasOwnProperty.call(el.dataset, "origHtml")) {
     el.dataset.origHtml = el.innerHTML;
   }
 
