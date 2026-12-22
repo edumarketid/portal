@@ -163,25 +163,26 @@
         return;
       }
 
-      const stAkhir = String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "ALPA").trim().toUpperCase();
-      const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
+     const stAkhir = String(rec.status_akhir || rec.status_kehadiran || rec.status_presensi || "ALPA").trim().toUpperCase();
+const stPagi = String(rec.status_pagi || "").trim().toUpperCase();
+const stSiang = String(rec.status_siang || "").trim().toUpperCase();
 
-      if (stPagi === "TERLAMBAT" || stAkhir === "TERLAMBAT") {
-        countTerlambat++;
-        countHadir++;
-      } else if (stAkhir === "HADIR" || stPagi === "HADIR") {
-        countHadir++;
-      } else if (stAkhir === "BOLOS") {
-        countBolos++;
-      } else if (stAkhir === "IZIN") {
-        countIzin++;
-      } else if (stAkhir === "SAKIT") {
-        countSakit++;
-      } else if (stAkhir === "KEGIATAN") {
-        countKegiatan++;
-      } else {
-        countAlpa++;
-      }
+if (stAkhir === "BOLOS") {
+  countBolos++;
+} else if (stAkhir === "IZIN") {
+  countIzin++;
+} else if (stAkhir === "SAKIT") {
+  countSakit++;
+} else if (stAkhir === "KEGIATAN") {
+  countKegiatan++;
+} else if (stAkhir === "TERLAMBAT" || (stPagi === "TERLAMBAT" && stSiang !== "ALPA")) {
+  countTerlambat++;
+  countHadir++;
+} else if (stAkhir === "HADIR" || (stPagi === "HADIR" && stSiang !== "ALPA")) {
+  countHadir++;
+} else {
+  countAlpa++;
+}
     });
 
     const pctHadir = totalStd > 0 ? Math.round((countHadir / totalStd) * 100) : 0;
