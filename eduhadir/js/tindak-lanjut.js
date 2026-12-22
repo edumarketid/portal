@@ -103,6 +103,7 @@
 
     const npsn = getTLNpsnSafe();
     const storageKeys = [
+      npsn ? `SERVER_HOLIDAYS_${npsn}` : "",
       npsn ? `SCHOOL_HOLIDAYS_${npsn}` : "",
       npsn ? `HOLIDAY_DATES_${npsn}` : "",
       "SCHOOL_HOLIDAYS",
@@ -128,7 +129,7 @@
 
     const dt = new Date(`${cleanDate}T00:00:00`);
     if (!Number.isNaN(dt.getTime()) && dt.getDay() === 0) {
-      return true; // Hari Minggu selalu dikecualikan
+      return true;
     }
 
     if (typeof isHolidayDate === "function") {
@@ -166,7 +167,6 @@
       }
     } catch (_) {}
 
-    // Fallback baca kunci lama jika migrasi belum penuh
     try {
       const rawLegacy = localStorage.getItem("TL_STATUS_STORE");
       if (rawLegacy) {
@@ -291,11 +291,14 @@
       return !isNonSchoolDayForTL(tgl);
     });
 
-    let totalAlpa = 0;
+    // Akumulasi ALPA + BOLOS berdasarkan status_akhir
+    let totalAlpaBolos = 0;
     effectiveRecords.forEach((r) => {
-      if (r.status_akhir === "ALPA") totalAlpa++;
+      const stAkhir = String(r.status_akhir || "").trim().toUpperCase();
+      if (stAkhir === "ALPA" || stAkhir === "BOLOS") totalAlpaBolos++;
     });
 
+    // Streak TERLAMBAT berturut-turut berdasarkan status_pagi
     let maxSeqTerlambat = 0;
     let currentSeqTerlambat = 0;
     effectiveRecords.forEach((r) => {
@@ -306,29 +309,73 @@
       if (isLate) {
         currentSeqTerlambat++;
         if (currentSeqTerlambat > maxSeqTerlambat) maxSeqTerlambat = currentSeqTerlambat;
-      } else if (stPagi === "HADIR" || stAkhir === "HADIR") {
+      } else {
         currentSeqTerlambat = 0;
       }
     });
 
-    let maxSeqBolos = 0;
-    let currentSeqBolos = 0;
-    effectiveRecords.forEach((r) => {
-      const stAkhir = String(r.status_akhir || "").trim().toUpperCase();
-      if (stAkhir === "BOLOS") {
-        currentSeqBolos++;
-        if (currentSeqBolos > maxSeqBolos) maxSeqBolos = currentSeqBolos;
-      } else if (stAkhir !== "") {
-        currentSeqBolos = 0;
-      }
-    });
-
     const categories = [];
-    if (totalAlpa >= 3) categories.push(`Akumulasi ${totalAlpa}x Alpa`);
-    if (maxSeqTerlambat >= 3) categories.push("3x Terlambat Berturut-turut");
-    if (maxSeqBolos >= 3) categories.push("3x Bolos Berturut-turut");
+    if (totalAlpaBolos >= 3) categories.push(`Akumulasi ${totalAlpaBolos}x Alpa/Bolos`);
+    if (maxSeqTerlambat >= 3) categories.push(`${maxSeqTerlambat}x Terlambat Berturut-turut`);
 
     return categories;
+  }
+
+  async function fetchEvaluasiTindakLanjutRPC(npsn, minAccum = 3, minStreak = 3) {
+    if (!navigator.onLine || !npsn || typeof supabaseClient === "undefined" || !supabaseClient) {
+      return null;
+    }
+
+    try {
+      const { data, error } = await supabaseClient.rpc("evaluasi_tindak_lanjut", {
+        p_npsn: npsn,
+        p_batas_akumulasi: minAccum,
+        p_batas_streak_terlambat: minStreak
+      });
+
+      if (error) {
+        console.warn("RPC evaluasi_tindak_lanjut gagal, fallback lokal:", error.message);
+        return null;
+      }
+
+      if (!Array.isArray(data)) return null;
+
+      const map = new Map();
+      data.forEach((row) => {
+        const key = normalizeTLStudentId(row.id_siswa || row.siswa_id).toUpperCase();
+        if (!key) return;
+        const totalAlpaBolos = Number(row.total_alpa_bolos || 0);
+        const streakTerlambat = Number(row.streak_terlambat_pagi || 0);
+        const categories = [];
+        if (row.memenuhi_alpa_bolos || totalAlpaBolos >= minAccum) {
+          categories.push(`Akumulasi ${totalAlpaBolos}x Alpa/Bolos`);
+        }
+        if (row.memenuhi_terlambat_berturut || streakTerlambat >= minStreak) {
+          categories.push(`${streakTerlambat}x Terlambat Berturut-turut`);
+        }
+        map.set(key, {
+          categories,
+          ringkasan_alasan: String(row.ringkasan_alasan || "").trim()
+        });
+      });
+
+      return map;
+    } catch (err) {
+      console.warn("Error jaringan saat panggil evaluasi_tindak_lanjut:", err);
+      return null;
+    }
+  }
+
+  function buildViolationBadgesHtml(categories = []) {
+    return (Array.isArray(categories) ? categories : [])
+      .map((cat) => {
+        const isLate = /terlambat/i.test(cat);
+        const cls = isLate
+          ? "bg-amber-100 text-amber-900 border-amber-300"
+          : "bg-rose-100 text-rose-800 border-rose-200";
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${cls}">${cat}</span>`;
+      })
+      .join(" ");
   }
 
   async function renderTindakLanjutView() {
@@ -343,8 +390,16 @@
 
     container.innerHTML = `<div class="text-center py-6 text-xs text-gray-400 font-bold"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Menganalisis riwayat absensi siswa...</div>`;
 
+    let rpcMap = null;
+
     if (navigator.onLine && npsn && typeof supabaseClient !== "undefined" && supabaseClient) {
       try {
+        if (typeof syncServerHolidayDatesSafe === "function") {
+          await syncServerHolidayDatesSafe();
+        }
+
+        rpcMap = await fetchEvaluasiTindakLanjutRPC(npsn, 3, 3);
+
         const { data: fullHistData, error: histError } = await supabaseClient
           .from("absensi_harian")
           .select("log_id, tanggal, id_siswa, siswa_id, nama, kelas, jam_pagi, status_pagi, jam_siang, status_siang, status_akhir, status_kehadiran, npsn, sekolah_id")
@@ -422,7 +477,10 @@
       .map((std) => {
         const studentId = normalizeTLStudentId(std.id_siswa);
         const savedInfo = tlStore[studentId] || null;
-        const categories = evaluateStudentViolations(std, allHistory);
+        const rpcHit = rpcMap ? rpcMap.get(studentId.toUpperCase()) : null;
+        const categories = rpcHit && rpcHit.categories.length > 0
+          ? rpcHit.categories
+          : evaluateStudentViolations(std, allHistory);
 
         if (categories.length === 0 && !savedInfo) return null;
 
@@ -488,6 +546,7 @@
         const safeIdJs = escapeJsSingleQuote(std.id_siswa);
         const safeNamaJs = escapeJsSingleQuote(std.nama);
         const safeKategoriJs = escapeJsSingleQuote(item.categoryText);
+        const badgesHtml = item.categories.length > 0 ? buildViolationBadgesHtml(item.categories) : "";
 
         return `
           <div class="bg-white p-3.5 rounded-2xl border ${isDone ? "border-emerald-200 bg-emerald-50/20" : "border-rose-200 shadow-sm"} space-y-2">
@@ -501,8 +560,9 @@
               </span>
             </div>
 
-            <div class="p-2 rounded-xl text-xs font-semibold ${isDone ? "bg-emerald-50 text-emerald-900 border border-emerald-100" : "bg-rose-50 text-rose-900 border border-rose-100"}">
-              <i class="fa-solid fa-triangle-exclamation text-[10px] mr-1"></i> ${isDone ? "Riwayat Kasus" : "Pelanggaran"}: ${item.categoryText}
+            <div class="p-2 rounded-xl text-xs font-semibold ${isDone ? "bg-emerald-50 text-emerald-900 border border-emerald-100" : "bg-rose-50 text-rose-900 border border-rose-100"} space-y-1">
+              <div><i class="fa-solid fa-triangle-exclamation text-[10px] mr-1"></i> ${isDone ? "Riwayat Kasus" : "Pelanggaran"}: ${item.categoryText}</div>
+              ${badgesHtml ? `<div class="flex flex-wrap gap-1">${badgesHtml}</div>` : ""}
             </div>
 
             ${isDone ? `
