@@ -540,3 +540,174 @@ async function onScanSuccess(text) {
 window.syncServerHolidayDatesSafe = syncServerHolidayDatesSafe;
 window.getScannerHolidayInfo = getScannerHolidayInfo;
 window.renderScannerHolidayBanner = renderScannerHolidayBanner;
+
+
+
+function getHolidayBannerDateSafe() {
+  if (typeof isManualTimeMode !== "undefined" && isManualTimeMode && customScanDateOverride) {
+    const raw = String(customScanDateOverride).trim();
+    const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (match) return match[1];
+  }
+  if (typeof getScannerTodayStr === "function") {
+    return getScannerTodayStr();
+  }
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getHolidayBannerInfoSafe(dateStr) {
+  const cleanDate = String(dateStr || "").trim();
+  if (!cleanDate) return { isHoliday: false, label: "", isSunday: false };
+
+  if (typeof getScannerHolidayInfo === "function") {
+    try {
+      const info = getScannerHolidayInfo(cleanDate);
+      if (info && info.isHoliday) {
+        return {
+          isHoliday: true,
+          label: String(info.label || "Hari Libur Sekolah").trim(),
+          isSunday: Boolean(info.isSunday)
+        };
+      }
+    } catch (_) {}
+  }
+
+  const dt = new Date(`${cleanDate}T00:00:00`);
+  const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
+  if (isSunday) {
+    return { isHoliday: true, label: "Hari Minggu (Libur)", isSunday: true };
+  }
+
+  return { isHoliday: false, label: "", isSunday: false };
+}
+
+function findScannerStatusBannerElements() {
+  const candidates = new Set();
+  const knownIds = [
+    "session-status-badge",
+    "realtime-session-badge",
+    "scanner-status-label",
+    "scan-status-pill",
+    "status-sesi-badge",
+    "jam-status-badge",
+    "camera-status-badge",
+    "scan-status-text"
+  ];
+
+  knownIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) candidates.add(el);
+  });
+
+  const btnCamText = document.getElementById("btn-camera-text");
+  const camBtn = btnCamText ? (btnCamText.closest("button") || btnCamText.parentElement) : null;
+  const area = camBtn ? (camBtn.parentElement || document) : document;
+
+  area.querySelectorAll("span, div, p, small, badge").forEach((el) => {
+    if (el.children.length > 0) return;
+    const txt = String(el.textContent || "").trim().toLowerCase();
+    if (["terlambat", "hadir", "libur", "pagi", "siang", "tutup", "non-aktif"].includes(txt)) {
+      candidates.add(el);
+    }
+  });
+
+  return Array.from(candidates);
+}
+
+function applyHolidayBadgeStyle(el, labelText) {
+  if (!el) return;
+  if (!el.dataset.origClassName) {
+    el.dataset.origClassName = el.className;
+  }
+  if (!el.dataset.origText) {
+    el.dataset.origText = el.textContent;
+  }
+
+  el.textContent = "LIBUR";
+  el.title = labelText || "Hari Libur Sekolah";
+  el.className = el.className
+    .replace(/\bbg-(emerald|green|amber|yellow|rose|red|blue|indigo|slate|gray)-\d+\b/g, "bg-amber-500")
+    .replace(/\btext-(emerald|green|amber|yellow|rose|red|blue|indigo|slate|gray)-\d+\b/g, "text-slate-950")
+    .replace(/\bborder-(emerald|green|amber|yellow|rose|red|blue|indigo|slate|gray)-\d+\b/g, "border-amber-400");
+}
+
+function restoreHolidayBadgeStyle(el) {
+  if (!el) return;
+  if (el.dataset.origClassName) {
+    el.className = el.dataset.origClassName;
+    delete el.dataset.origClassName;
+  }
+  if (Object.prototype.hasOwnProperty.call(el.dataset, "origText")) {
+    delete el.dataset.origText;
+  }
+}
+
+function syncHolidaySessionBannerSafe() {
+  const dateStr = getHolidayBannerDateSafe();
+  const info = getHolidayBannerInfoSafe(dateStr);
+  const elements = findScannerStatusBannerElements();
+
+  if (info && info.isHoliday) {
+    elements.forEach((el) => applyHolidayBadgeStyle(el, info.label));
+    return true;
+  }
+
+  elements.forEach((el) => restoreHolidayBadgeStyle(el));
+  return false;
+}
+
+function wrapRefreshRealtimeSessionUISafe() {
+  if (typeof window.refreshRealtimeSessionUI !== "function") return;
+  if (window.refreshRealtimeSessionUI.__holidayWrapped) return;
+
+  const originalFn = window.refreshRealtimeSessionUI;
+  const wrappedFn = function (...args) {
+    const result = originalFn.apply(this, args);
+    syncHolidaySessionBannerSafe();
+    return result;
+  };
+  wrappedFn.__holidayWrapped = true;
+  window.refreshRealtimeSessionUI = wrappedFn;
+}
+
+function wrapSyncServerHolidayDatesSafe() {
+  if (typeof window.syncServerHolidayDatesSafe !== "function") return;
+  if (window.syncServerHolidayDatesSafe.__bannerWrapped) return;
+
+  const originalSync = window.syncServerHolidayDatesSafe;
+  const wrappedSync = async function (...args) {
+    const result = await originalSync.apply(this, args);
+    syncHolidaySessionBannerSafe();
+    return result;
+  };
+  wrappedSync.__bannerWrapped = true;
+  window.syncServerHolidayDatesSafe = wrappedSync;
+}
+
+function initHolidayBannerObserverSafe() {
+  wrapRefreshRealtimeSessionUISafe();
+  wrapSyncServerHolidayDatesSafe();
+  syncHolidaySessionBannerSafe();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      wrapRefreshRealtimeSessionUISafe();
+      wrapSyncServerHolidayDatesSafe();
+      syncHolidaySessionBannerSafe();
+    });
+  }
+
+  if (!window.__holidayBannerTimer) {
+    window.__holidayBannerTimer = setInterval(() => {
+      wrapRefreshRealtimeSessionUISafe();
+      syncHolidaySessionBannerSafe();
+    }, 2000);
+  }
+}
+
+window.syncHolidaySessionBannerSafe = syncHolidaySessionBannerSafe;
+initHolidayBannerObserverSafe();
