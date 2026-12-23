@@ -54,8 +54,9 @@ function triggerParentNotify(payload = {}) {
     const namaSiswa = String(payload.nama_siswa || payload.namaSiswa || "").trim();
     const kelas = String(payload.kelas || "").trim();
     const statusKehadiran = String(payload.status_kehadiran || payload.statusKehadiran || "HADIR").toUpperCase();
+    const sesiLabel = String(payload.sesi || (typeof currentScanSession !== "undefined" ? currentScanSession : "") || "").toUpperCase();
 
-    const dedupeKey = `${tanggalWita}_${siswaId || kodeAktivasi}_${statusKehadiran}`;
+    const dedupeKey = `${tanggalWita}_${sesiLabel}_${siswaId || kodeAktivasi}_${statusKehadiran}`;
     const lastSentAt = recentParentNotifyMap.get(dedupeKey) || 0;
     if (Date.now() - lastSentAt < NOTIFY_COOLDOWN_MS) {
       return;
@@ -79,7 +80,9 @@ function triggerParentNotify(payload = {}) {
 
     const headers = { "Content-Type": "application/json" };
     if (typeof SUPABASE_ANON_KEY === "string" && SUPABASE_ANON_KEY.trim()) {
-      headers.apikey = SUPABASE_ANON_KEY.trim();
+      const cleanKey = SUPABASE_ANON_KEY.trim();
+      headers.apikey = cleanKey;
+      headers.Authorization = `Bearer ${cleanKey}`;
     }
 
     queueMicrotask(() => {
@@ -699,10 +702,11 @@ async function onScanSuccess(text) {
         triggerParentNotify({
           npsn: studentNpsn,
           sekolah_id: student.sekolah_id || schoolId || null,
-          siswa_id: student.id || student.siswa_id || null,
+          siswa_id: student.db_id || student.siswa_id || student.id || null,
           kode_aktivasi: student.kode_aktivasi || "",
           nama_siswa: student.nama_lengkap || student.nama,
           kelas: student.nama_kelas || student.kelas,
+          sesi: currentScanSession,
           status_kehadiran: computedStatus,
           tanggal: dateStr,
           waktu: timeStr
