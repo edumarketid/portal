@@ -27,6 +27,23 @@ function getDbSchoolIdFallback(explicitVal) {
   );
 }
 
+function normalizeStudentForStore(s, cleanNpsn, cleanSchoolId) {
+  const cleanId = String(s.id_siswa || "").trim();
+  const kodeAktivasi = String(
+    s.kode_aktivasi || s.kodeAktivasi || ""
+  )
+    .trim()
+    .toUpperCase();
+
+  return {
+    ...s,
+    id_siswa: cleanId,
+    npsn: String(s.npsn || cleanNpsn || "").trim(),
+    sekolah_id: s.sekolah_id || cleanSchoolId,
+    kode_aktivasi: kodeAktivasi
+  };
+}
+
 function initDatabase() {
   return new Promise((resolve) => {
     if (typeof indexedDB === "undefined") {
@@ -60,12 +77,29 @@ function initDatabase() {
 
     req.onsuccess = (e) => {
       db = e.target.result;
+      if (typeof window !== "undefined") {
+        window.db = db;
+      }
       updateQueueCountUI();
       if (typeof loadLocalHistoryToMemory === "function") {
         loadLocalHistoryToMemory();
       }
       resolve(db);
     };
+  });
+}
+
+function getAllStudentsFromDB() {
+  return new Promise((resolve) => {
+    if (!db) return resolve([]);
+    try {
+      const tx = db.transaction("students", "readonly");
+      const req = tx.objectStore("students").getAll();
+      req.onsuccess = (e) => resolve(e.target.result || []);
+      req.onerror = () => resolve([]);
+    } catch (_) {
+      resolve([]);
+    }
   });
 }
 
@@ -79,13 +113,19 @@ function saveStudentsBatchToDB(studentList, npsnVal, schoolIdVal) {
     const store = tx.objectStore("students");
     (studentList || []).forEach((s) => {
       if (isCorruptedStudentRecord(s)) return;
-      const cleanId = String(s.id_siswa || "").trim();
-      store.put({
-        ...s,
-        id_siswa: cleanId,
-        npsn: s.npsn || cleanNpsn,
-        sekolah_id: s.sekolah_id || cleanSchoolId
-      });
+      const normalized = normalizeStudentForStore(s, cleanNpsn, cleanSchoolId);
+      const getReq = store.get(normalized.id_siswa);
+      getReq.onsuccess = () => {
+        const oldRec = getReq.result || {};
+        store.put({
+          ...oldRec,
+          ...normalized,
+          kode_aktivasi: normalized.kode_aktivasi || oldRec.kode_aktivasi || ""
+        });
+      };
+      getReq.onerror = () => {
+        store.put(normalized);
+      };
     });
     tx.oncomplete = () => resolve(true);
     tx.onerror = (e) => reject(e.target.error || new Error("Gagal menyimpan data siswa ke IndexedDB."));
@@ -100,18 +140,26 @@ function replaceStudentsBatchInDB(studentList, npsnVal, schoolIdVal) {
 
     const tx = db.transaction("students", "readwrite");
     const store = tx.objectStore("students");
-    store.clear();
 
-    (studentList || []).forEach((s) => {
-      if (isCorruptedStudentRecord(s)) return;
-      const cleanId = String(s.id_siswa || "").trim();
-      store.put({
-        ...s,
-        id_siswa: cleanId,
-        npsn: s.npsn || cleanNpsn,
-        sekolah_id: s.sekolah_id || cleanSchoolId
+    const oldReq = store.getAll();
+    oldReq.onsuccess = () => {
+      const oldMap = new Map(
+        (oldReq.result || []).map((r) => [String(r.id_siswa || "").trim(), r])
+      );
+
+      store.clear();
+
+      (studentList || []).forEach((s) => {
+        if (isCorruptedStudentRecord(s)) return;
+        const normalized = normalizeStudentForStore(s, cleanNpsn, cleanSchoolId);
+        const oldRec = oldMap.get(normalized.id_siswa) || {};
+        store.put({
+          ...oldRec,
+          ...normalized,
+          kode_aktivasi: normalized.kode_aktivasi || oldRec.kode_aktivasi || ""
+        });
       });
-    });
+    };
 
     tx.oncomplete = () => resolve(true);
     tx.onerror = (e) => reject(e.target.error || new Error("Gagal memperbarui data siswa di IndexedDB."));
@@ -204,4 +252,10 @@ function updateQueueCountUI() {
     const el = document.getElementById("queue-count");
     if (el) el.innerText = String((recs || []).length);
   });
+}
+
+if (typeof window !== "undefined") {
+  window.getAllStudentsFromDB = getAllStudentsFromDB;
+  window.saveStudentsBatchToDB = saveStudentsBatchToDB;
+  window.replaceStudentsBatchInDB = replaceStudentsBatchInDB;
 }
