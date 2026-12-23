@@ -32,15 +32,16 @@ async function resolveSchoolProfileByNpsn() {
   };
 }
 
+// Selaras dengan CHECK constraint: HADIR, ALPA, TERLAMBAT, SAKIT, IZIN, BOLOS
 function normalizeStatusKehadiranCheck(rawStatus) {
-  const clean = String(rawStatus || "").trim().toLowerCase();
-  if (clean === "terlambat" || clean === "telat") return "Terlambat";
-  if (clean === "bolos") return "Bolos";
-  if (clean === "izin" || clean === "i") return "Izin";
-  if (clean === "sakit" || clean === "s") return "Sakit";
-  if (clean === "kegiatan" || clean === "keg") return "Kegiatan";
-  if (clean === "alpha" || clean === "alpa" || clean === "a") return "Alpha";
-  return "Hadir";
+  const clean = String(rawStatus || "").trim().toUpperCase();
+  if (clean === "TERLAMBAT" || clean === "TELAT") return "TERLAMBAT";
+  if (clean === "BOLOS") return "BOLOS";
+  if (clean === "IZIN" || clean === "I") return "IZIN";
+  if (clean === "SAKIT" || clean === "S") return "SAKIT";
+  if (clean === "ALPHA" || clean === "ALPA" || clean === "A" || clean === "BELUM") return "ALPA";
+  if (clean === "KEGIATAN" || clean === "KEG" || clean === "HADIR" || clean === "H") return "HADIR";
+  return "HADIR";
 }
 
 function normalizePhoneForSync(rawPhone) {
@@ -163,7 +164,7 @@ async function autoDownloadMasterStudents(targetDateStr) {
   try {
     const { data: studentsData } = await supabaseClient
       .from("siswa")
-      .select("id, id_siswa, nis, nisn, nama_lengkap, nama, kelas, jk, ttl, no_hp, no_wa_ortu, dapodik_data, status, status_aktif, npsn")
+      .select("id, id_siswa, nis, nisn, nama_lengkap, nama, kelas, jk, ttl, no_hp, no_wa_ortu, dapodik_data, status, status_aktif, npsn, kode_aktivasi")
       .eq("npsn", schoolCtx.npsn);
 
     const { data: allAttendanceData } = await supabaseClient
@@ -270,6 +271,7 @@ async function autoDownloadMasterStudents(targetDateStr) {
             ttl: String(ttlVal).trim(),
             no_hp: cleanHp,
             no_wa_ortu: normalizePhoneForSync(s.no_wa_ortu || ""),
+            kode_aktivasi: String(s.kode_aktivasi || "").trim().toUpperCase(),
             dapodik_data: dapodikObj,
             active: activeBool
           };
@@ -297,7 +299,7 @@ async function autoDownloadMasterStudents(targetDateStr) {
         const tgl = formatCleanDateLocal(a.tanggal);
         const idS = a.id_siswa || a.siswa_id || "";
         const logId = a.log_id || `${schoolCtx.npsn}_${tgl}_${idS}`;
-        const stAkhir = a.status_akhir || a.status_kehadiran || "HADIR";
+        const stAkhir = normalizeStatusKehadiranCheck(a.status_akhir || a.status_kehadiran || "HADIR");
 
         return {
           queue_id: String(logId),
@@ -309,11 +311,11 @@ async function autoDownloadMasterStudents(targetDateStr) {
           nama: a.nama || "",
           kelas: a.kelas || "",
           jam_pagi: a.jam_pagi || "",
-          status_pagi: a.status_pagi || "",
+          status_pagi: a.status_pagi ? normalizeStatusKehadiranCheck(a.status_pagi) : "",
           jam_siang: a.jam_siang || "",
-          status_siang: a.status_siang || "",
-          status_akhir: String(stAkhir).trim().toUpperCase(),
-          status_presensi: String(stAkhir).trim().toUpperCase()
+          status_siang: a.status_siang ? normalizeStatusKehadiranCheck(a.status_siang) : "",
+          status_akhir: stAkhir,
+          status_presensi: stAkhir
         };
       });
 
@@ -433,7 +435,10 @@ async function syncQueueToGAS() {
             return null;
           }
 
-          const statusVal = String(q.status_akhir || q.status_presensi || "HADIR").trim().toUpperCase();
+          const statusVal = normalizeStatusKehadiranCheck(q.status_akhir || q.status_presensi || "HADIR");
+          const rawPagi = q.status_pagi || (q.sesi === "PAGI" ? q.status_presensi : null);
+          const rawSiang = q.status_siang || (q.sesi === "SIANG" ? q.status_presensi : null);
+
           if (q.queue_id) syncedQueueIds.push(q.queue_id);
 
           return {
@@ -446,11 +451,11 @@ async function syncQueueToGAS() {
             nama: q.nama || "",
             kelas: q.kelas || "",
             jam_pagi: q.jam_pagi || (q.sesi === "PAGI" ? q.jam : null),
-            status_pagi: q.status_pagi || (q.sesi === "PAGI" ? q.status_presensi : null),
+            status_pagi: rawPagi ? normalizeStatusKehadiranCheck(rawPagi) : null,
             jam_siang: q.jam_siang || (q.sesi === "SIANG" ? q.jam : null),
-            status_siang: q.status_siang || (q.sesi === "SIANG" ? q.status_presensi : null),
+            status_siang: rawSiang ? normalizeStatusKehadiranCheck(rawSiang) : null,
             status_akhir: statusVal,
-            status_kehadiran: normalizeStatusKehadiranCheck(statusVal)
+            status_kehadiran: statusVal
           };
         })
         .filter(Boolean);
