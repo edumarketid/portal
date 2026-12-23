@@ -1,3 +1,115 @@
+const EDUHADIR_NOTIFY_URL =
+  "https://dxajtfkjewarkcohnizt.supabase.co/functions/v1/send-fcm-notify";
+const NOTIFY_COOLDOWN_MS = 15000;
+const recentParentNotifyMap = new Map();
+
+function buildNotifyCopy({ namaSiswa, kelas, statusKehadiran, tanggalWita, waktuWita }) {
+  const status = String(statusKehadiran || "HADIR").toUpperCase();
+  const labelSiswa = namaSiswa || "Ananda";
+  const labelKelas = kelas ? ` (${kelas})` : "";
+
+  if (status === "TERLAMBAT") {
+    return {
+      title: "EduHadir • Terlambat",
+      body: `${labelSiswa}${labelKelas} tercatat TERLAMBAT pada ${tanggalWita} pukul ${waktuWita} WITA.`
+    };
+  }
+  if (status === "IZIN" || status === "SAKIT" || status === "ALPA") {
+    return {
+      title: `EduHadir • ${status}`,
+      body: `${labelSiswa}${labelKelas} tercatat ${status} pada tanggal ${tanggalWita} (WITA).`
+    };
+  }
+  return {
+    title: "EduHadir • Hadir",
+    body: `${labelSiswa}${labelKelas} tercatat HADIR pada ${tanggalWita} pukul ${waktuWita} WITA.`
+  };
+}
+
+function triggerParentNotify(payload = {}) {
+  try {
+    const kodeAktivasi = String(payload.kode_aktivasi || payload.kodeAktivasi || "").trim().toUpperCase();
+    const siswaId = String(payload.siswa_id || payload.siswaId || "").trim();
+    if (!kodeAktivasi && !siswaId) return;
+
+    const nowWita = new Date();
+    const tanggalWita =
+      normalizeScannerDateStr(payload.tanggal) ||
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Makassar",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(nowWita);
+
+    const waktuWita =
+      String(payload.waktu || "").trim() ||
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Makassar",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(nowWita);
+
+    const namaSiswa = String(payload.nama_siswa || payload.namaSiswa || "").trim();
+    const kelas = String(payload.kelas || "").trim();
+    const statusKehadiran = String(payload.status_kehadiran || payload.statusKehadiran || "HADIR").toUpperCase();
+
+    const dedupeKey = `${tanggalWita}_${siswaId || kodeAktivasi}_${statusKehadiran}`;
+    const lastSentAt = recentParentNotifyMap.get(dedupeKey) || 0;
+    if (Date.now() - lastSentAt < NOTIFY_COOLDOWN_MS) {
+      return;
+    }
+    recentParentNotifyMap.set(dedupeKey, Date.now());
+
+    const copy = buildNotifyCopy({ namaSiswa, kelas, statusKehadiran, tanggalWita, waktuWita });
+    const body = {
+      npsn: String(payload.npsn || getScannerNpsnSafe() || "").trim(),
+      sekolah_id: payload.sekolah_id || getScannerSchoolIdSafe() || null,
+      siswa_id: siswaId || null,
+      kode_aktivasi: kodeAktivasi || null,
+      nama_siswa: namaSiswa,
+      kelas,
+      status_kehadiran: statusKehadiran,
+      tanggal: tanggalWita,
+      waktu: waktuWita,
+      title: payload.title || copy.title,
+      body: payload.body || copy.body
+    };
+
+    const headers = { "Content-Type": "application/json" };
+    if (typeof SUPABASE_ANON_KEY === "string" && SUPABASE_ANON_KEY.trim()) {
+      headers.apikey = SUPABASE_ANON_KEY.trim();
+    }
+
+    queueMicrotask(() => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+
+      fetch(EDUHADIR_NOTIFY_URL, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal,
+        keepalive: true
+      })
+        .then((res) => {
+          if (!res.ok) {
+            console.warn("[EduHadir Notify] HTTP status:", res.status);
+          }
+        })
+        .catch((err) => {
+          if (err && err.name !== "AbortError") {
+            console.warn("[EduHadir Notify] Gagal kirim (non-blocking):", err.message || err);
+          }
+        })
+        .finally(() => {
+          clearTimeout(timer);
+        });
+    });
+  } catch (_) {}
+}
+
 function getScannerNpsnSafe() {
   if (typeof getTLNpsnSafe === "function") {
     const val = String(getTLNpsnSafe() || "").trim();
@@ -527,6 +639,11 @@ async function onScanSuccess(text) {
       };
 
       const existing = fetchedTodayAttendance.find(sameStudentDateScope);
+      const isDuplicateSessionScan = Boolean(
+        existing &&
+        ((currentScanSession === "PAGI" && String(existing.jam_pagi || "").trim()) ||
+          (currentScanSession === "SIANG" && String(existing.jam_siang || "").trim()))
+      );
 
       let jamPagi = existing ? (existing.jam_pagi || "") : "";
       let statusPagi = existing ? (existing.status_pagi || "") : "";
@@ -568,12 +685,28 @@ async function onScanSuccess(text) {
       fetchedTodayAttendance = fetchedTodayAttendance.filter((r) => !sameStudentDateScope(r));
       fetchedTodayAttendance.push(record);
 
+      let syncedOnline = false;
       if (navigator.onLine) {
         try {
           await syncQueueAndFinalizeSafe();
+          syncedOnline = true;
         } catch (err) {
           console.warn("Sinkronisasi antrean tertunda:", err);
         }
+      }
+
+      if (syncedOnline && !isDuplicateSessionScan) {
+        triggerParentNotify({
+          npsn: studentNpsn,
+          sekolah_id: student.sekolah_id || schoolId || null,
+          siswa_id: student.id || student.siswa_id || null,
+          kode_aktivasi: student.kode_aktivasi || "",
+          nama_siswa: student.nama_lengkap || student.nama,
+          kelas: student.nama_kelas || student.kelas,
+          status_kehadiran: computedStatus,
+          tanggal: dateStr,
+          waktu: timeStr
+        });
       }
 
       document.getElementById("res-nama").innerText = student.nama;
@@ -755,4 +888,5 @@ window.syncServerHolidayDatesSafe = syncServerHolidayDatesSafe;
 window.getScannerHolidayInfo = getScannerHolidayInfo;
 window.renderScannerHolidayBanner = renderScannerHolidayBanner;
 window.syncHolidaySessionBannerSafe = syncHolidaySessionBannerSafe;
+window.triggerParentNotify = triggerParentNotify;
 initHolidayBannerObserverSafe();
