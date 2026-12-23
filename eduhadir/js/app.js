@@ -9,7 +9,7 @@ function bukaHalamanCetakQR() {
 function computeAutoAcademicPeriod(dateObj = new Date()) {
   const dt = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
   const year = dt.getFullYear();
-  const monthIndex = dt.getMonth(); // 0 = Jan, ..., 6 = Jul, ..., 11 = Des
+  const monthIndex = dt.getMonth();
 
   if (monthIndex >= 6) {
     return {
@@ -682,13 +682,10 @@ async function submitSchoolPinLogin() {
     }
 
     await loadSchoolSettingsFromServer(resolvedNpsn, data.sekolah_id);
-    let studentsLoaded = [];
     if (typeof autoDownloadMasterStudents === "function") {
       await autoDownloadMasterStudents();
-      studentsLoaded = Array.isArray(cachedStudents) ? cachedStudents : [];
-    } else {
-      studentsLoaded = await fetchAndStoreStudentsFromServer(resolvedNpsn, data.sekolah_id);
     }
+    const studentsLoaded = await fetchAndStoreStudentsFromServer(resolvedNpsn, data.sekolah_id);
     await loadHariLiburFromServer();
 
     const finalSchoolName = (localStorage.getItem("SCHOOL_NAME") || resolvedName || `NPSN ${resolvedNpsn}`).trim();
@@ -1236,7 +1233,6 @@ async function checkAndFinalizeAttendanceAfterCutoff() {
   const guardKey = `FINALIZED_ABSENSI_${npsn}_${dateStr}`;
   if (localStorage.getItem(guardKey) === "1") return null;
 
-  // Jeda 15 menit jika percobaan sebelumnya gagal (mencegah spam 400 di Console)
   const failKey = `FINALIZED_FAIL_${npsn}_${dateStr}`;
   const lastFail = Number(localStorage.getItem(failKey) || 0);
   if (lastFail && Date.now() - lastFail < 15 * 60 * 1000) return null;
@@ -2521,9 +2517,7 @@ async function loadHariLiburFromServer() {
       localStorage.setItem("CACHE_HARI_LIBUR", JSON.stringify(fetchedHariLiburList));
       renderHariLiburView();
     }
-  } catch (e) {
-    // Tetap gunakan cache lokal jika gagal memuat dari server
-  }
+  } catch (e) {}
 }
 
 async function deleteHariLiburItem(indexOrTanggal) {
@@ -2559,9 +2553,7 @@ async function deleteHariLiburItem(indexOrTanggal) {
       if (error) {
         alert("Dihapus lokal, gagal hapus di Server: " + error.message);
       }
-    } catch (e) {
-      // Abaikan error jaringan
-    }
+    } catch (e) {}
   }
 
   if (typeof syncServerHolidayDatesSafe === "function") {
@@ -2930,9 +2922,8 @@ window.addEventListener("online", () => {
   syncQueueToGAS();
   if (typeof autoDownloadMasterStudents === "function") {
     autoDownloadMasterStudents();
-  } else {
-    fetchAndStoreStudentsFromServer();
   }
+  fetchAndStoreStudentsFromServer();
   loadHariLiburFromServer();
   loadSchoolSettingsFromServer();
   checkAndFinalizeAttendanceAfterCutoff();
@@ -2975,9 +2966,8 @@ window.onload = async () => {
     await loadSchoolSettingsFromServer();
     if (typeof autoDownloadMasterStudents === "function") {
       await autoDownloadMasterStudents(todayRealStr);
-    } else {
-      await fetchAndStoreStudentsFromServer();
     }
+    await fetchAndStoreStudentsFromServer();
     await loadHariLiburFromServer();
     await checkAndFinalizeAttendanceAfterCutoff();
   } else if (!navigator.onLine && hasSchoolSession) {
