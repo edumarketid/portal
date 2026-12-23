@@ -178,27 +178,23 @@
           throw new Error('Gagal mendapatkan token notifikasi dari Firebase.');
         }
 
-        // Langkah D: Simpan/perbarui token ke tabel notif_subscriptions di Supabase
-        const { error } = await supabaseClient
-          .from('notif_subscriptions')
-          .upsert(
-            {
-              kode_aktivasi: kode,
-              fcm_token: fcmToken,
-              user_agent: navigator.userAgent,
-              aktif: true,
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: 'kode_aktivasi,fcm_token' }
-          );
+       // Langkah D: Simpan/perbarui token via RPC aman (tanpa buka SELECT tabel)
+        const { data: rpcData, error } = await supabaseClient.rpc('rpc_aktivasi_notifikasi', {
+          p_kode_aktivasi: kode,
+          p_fcm_token: fcmToken,
+          p_user_agent: navigator.userAgent
+        });
 
         if (error) {
           throw error;
         }
+        if (!rpcData || rpcData.ok !== true) {
+          throw new Error(rpcData?.error || 'Kode aktivasi tidak valid.');
+        }
 
         showStatus(
           'success',
-          `<strong>Berhasil diaktifkan!</strong><br>Perangkat ini sekarang akan menerima notifikasi kehadiran untuk kode <strong>${kode}</strong>.`
+          `<strong>Berhasil diaktifkan!</strong><br>Perangkat ini sekarang akan menerima notifikasi kehadiran untuk <strong>${rpcData.nama_siswa || kode}</strong> (<code>${kode}</code>).`
         );
         kodeInput.value = '';
       } catch (err) {
