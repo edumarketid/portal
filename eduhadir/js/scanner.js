@@ -480,7 +480,16 @@ function findMatchedStudentFromScan(rawText, npsn, allLocalStudents = []) {
     try {
       const obj = JSON.parse(cleanText);
       extracted = String(
-        obj.kode_qr || obj.qr_code_key || obj.id_siswa || obj.nisn || obj.nipd || obj.nis || cleanText
+        obj.kode_qr ||
+        obj.qr_code_key ||
+        obj.kode_aktivasi ||
+        obj.id_siswa ||
+        obj.siswa_id ||
+        obj.id ||
+        obj.nisn ||
+        obj.nipd ||
+        obj.nis ||
+        cleanText
       ).trim();
     } catch (_) {}
   } else if (/^https?:\/\//i.test(cleanText)) {
@@ -498,12 +507,23 @@ function findMatchedStudentFromScan(rawText, npsn, allLocalStudents = []) {
   }
   if (!pool.length) return null;
 
-  const candidateCodes = new Set([upperText, cleanText.toUpperCase()]);
+  const addVariants = (set, val) => {
+    const v = String(val || "").trim().toUpperCase();
+    if (!v) return;
+    set.add(v);
+    const noLeadingZero = v.replace(/^0+/, "");
+    if (noLeadingZero) set.add(noLeadingZero);
+  };
+
+  const candidateCodes = new Set();
+  addVariants(candidateCodes, upperText);
+  addVariants(candidateCodes, cleanText.toUpperCase());
+
   const cleanNpsn = String(npsn || "").trim().toUpperCase();
   if (cleanNpsn) {
     [cleanNpsn + "-", cleanNpsn + "_"].forEach((prefix) => {
       if (upperText.startsWith(prefix)) {
-        candidateCodes.add(upperText.slice(prefix.length).trim());
+        addVariants(candidateCodes, upperText.slice(prefix.length));
       }
     });
   }
@@ -512,18 +532,33 @@ function findMatchedStudentFromScan(rawText, npsn, allLocalStudents = []) {
     .split(/[-_:|/]/)
     .map((p) => p.trim())
     .filter(Boolean)
-    .forEach((p) => candidateCodes.add(p));
+    .forEach((p) => addVariants(candidateCodes, p));
 
-  const matchWithNpsn = (strictNpsn) => pool.find((st) => {
-    if (!st) return false;
-    if (strictNpsn && cleanNpsn && st.npsn && String(st.npsn).trim().toUpperCase() !== cleanNpsn) {
+  const matchWithNpsn = (strictNpsn) =>
+    pool.find((st) => {
+      if (!st) return false;
+      if (strictNpsn && cleanNpsn && st.npsn && String(st.npsn).trim().toUpperCase() !== cleanNpsn) {
+        return false;
+      }
+      const keys = new Set();
+      [
+        st.kode_qr,
+        st.qr_code_key,
+        st.kode_aktivasi,
+        st.id_siswa,
+        st.db_id,
+        st.siswa_id,
+        st.id,
+        st.nisn,
+        st.nipd,
+        st.nis
+      ].forEach((v) => addVariants(keys, v));
+
+      for (const k of keys) {
+        if (candidateCodes.has(k)) return true;
+      }
       return false;
-    }
-    const keys = [st.kode_qr, st.qr_code_key, st.id_siswa, st.nisn, st.nipd, st.nis]
-      .map((v) => String(v || "").trim().toUpperCase())
-      .filter(Boolean);
-    return keys.some((k) => candidateCodes.has(k));
-  });
+    });
 
   return matchWithNpsn(true) || matchWithNpsn(false) || null;
 }
@@ -549,6 +584,28 @@ function computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang = "", fallb
   if (s === "ALPA" && (!p || p === "ALPA" || p === "BELUM")) return "ALPA";
 
   return s || p || fallback;
+}
+
+async function readScannerStudentsSafe() {
+  const mem = typeof cachedStudents !== "undefined" && Array.isArray(cachedStudents) ? cachedStudents : [];
+  if (typeof getAllStudentsFromDB === "function" && typeof db !== "undefined" && db) {
+    try {
+      const rows = await getAllStudentsFromDB();
+      if (Array.isArray(rows) && rows.length > 0) return rows;
+    } catch (_) {}
+  }
+  if (typeof db !== "undefined" && db) {
+    try {
+      const rows = await new Promise((resolve) => {
+        const tx = db.transaction("students", "readonly");
+        const req = tx.objectStore("students").getAll();
+        req.onsuccess = (e) => resolve(e.target.result || []);
+        req.onerror = () => resolve([]);
+      });
+      if (rows.length > 0) return rows;
+    } catch (_) {}
+  }
+  return mem;
 }
 
 async function onScanSuccess(text) {
@@ -614,138 +671,134 @@ async function onScanSuccess(text) {
 
   const npsn = getScannerNpsnSafe();
   const schoolId = getScannerSchoolIdSafe();
+  const allStudents = await readScannerStudentsSafe();
+  const student = findMatchedStudentFromScan(text, npsn, allStudents);
 
-  const tx = db.transaction("students", "readonly");
-  tx.objectStore("students").getAll().onsuccess = async (e) => {
-    const allStudents = e.target.result || [];
-    const student = findMatchedStudentFromScan(text, npsn, allStudents);
-
-    if (student) {
-      if (student.active !== undefined && student.active === false) {
-        alert(`Presensi Gagal! Siswa (${student.nama}) berstatus NON-AKTIF.`);
-        setTimeout(() => { isProcessingScan = false; }, 1500);
-        return;
-      }
-
-      const studentNpsn = String(student.npsn || npsn || "").replace(/\s+/g, "").trim();
-      const queueId = studentNpsn ? `${studentNpsn}_${dateStr}_${student.id_siswa}` : `${dateStr}_${student.id_siswa}`;
-
-      const sameStudentDateScope = (r) => {
-        if (!r) return false;
-        const sameId =
-          String(r.id_siswa || "").trim().toUpperCase() ===
-          String(student.id_siswa || "").trim().toUpperCase();
-        const sameDate = formatCleanDateLocal(r.tanggal) === dateStr;
-        const rNpsn = String(r.npsn || "").replace(/\s+/g, "").trim();
-        const sameNpsn = !studentNpsn || !rNpsn || rNpsn === studentNpsn;
-        return sameId && sameDate && sameNpsn;
-      };
-
-      const existing = fetchedTodayAttendance.find(sameStudentDateScope);
-      const isDuplicateSessionScan = Boolean(
-        existing &&
-        ((currentScanSession === "PAGI" && String(existing.jam_pagi || "").trim()) ||
-          (currentScanSession === "SIANG" && String(existing.jam_siang || "").trim()))
-      );
-
-      let jamPagi = existing ? (existing.jam_pagi || "") : "";
-      let statusPagi = existing ? (existing.status_pagi || "") : "";
-      let jamSiang = existing ? (existing.jam_siang || "") : "";
-      let statusSiang = existing ? (existing.status_siang || "") : "";
-
-      if (currentScanSession === "PAGI") {
-        jamPagi = timeStr;
-        statusPagi = computedStatus;
-      } else if (currentScanSession === "SIANG") {
-        jamSiang = timeStr;
-        statusSiang = computedStatus;
-      }
-
-      const statusAkhir = computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang, computedStatus);
-
-      const record = {
-        queue_id: queueId,
-        npsn: studentNpsn,
-        sekolah_id: student.sekolah_id || schoolId,
-        tanggal: dateStr,
-        jam: timeStr,
-        id_siswa: student.id_siswa,
-        nama: student.nama,
-        kelas: student.kelas,
-        sesi: currentScanSession,
-        status_presensi: statusAkhir,
-        status_pagi: statusPagi,
-        jam_pagi: jamPagi,
-        status_siang: statusSiang,
-        jam_siang: jamSiang,
-        status_akhir: statusAkhir,
-        timestamp: Date.now()
-      };
-
-      await saveToAttendanceQueue(record);
-      await saveToLocalHistoryDB(record);
-
-      fetchedTodayAttendance = fetchedTodayAttendance.filter((r) => !sameStudentDateScope(r));
-      fetchedTodayAttendance.push(record);
-
-      let syncedOnline = false;
-      if (navigator.onLine) {
-        try {
-          await syncQueueAndFinalizeSafe();
-          syncedOnline = true;
-        } catch (err) {
-          console.warn("Sinkronisasi antrean tertunda:", err);
-        }
-      }
-
-      if (syncedOnline && !isDuplicateSessionScan) {
-        triggerParentNotify({
-          npsn: studentNpsn,
-          sekolah_id: student.sekolah_id || schoolId || null,
-          siswa_id: student.db_id || student.siswa_id || student.id || null,
-          kode_aktivasi: student.kode_aktivasi || "",
-          nama_siswa: student.nama_lengkap || student.nama,
-          kelas: student.nama_kelas || student.kelas,
-          sesi: currentScanSession,
-          status_kehadiran: computedStatus,
-          tanggal: dateStr,
-          waktu: timeStr
-        });
-      }
-
-      document.getElementById("res-nama").innerText = student.nama;
-      document.getElementById("res-nisn").innerText = student.nisn || "-";
-      document.getElementById("res-kelas").innerText = student.kelas;
-      document.getElementById("res-jam-scan").innerText = timeStr;
-
-      const statusCardBox = document.getElementById("status-card-box");
-      const badgeBox = document.getElementById("res-badge-box");
-      const statusText = document.getElementById("res-presensi-status");
-      statusText.innerText = computedStatus;
-
-      if (computedStatus === "TERLAMBAT") {
-        statusCardBox.className = "bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center shadow-sm space-y-2";
-        badgeBox.className = "text-amber-600 font-extrabold text-xl";
-      } else {
-        statusCardBox.className = "bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center shadow-sm space-y-2";
-        badgeBox.className = "text-emerald-600 font-extrabold text-xl";
-      }
-
-      toggleView("success");
-
-      setTimeout(async () => {
-        const successView = document.getElementById("view-success");
-        if (successView && !successView.classList.contains("hidden")) {
-          await nextScanAndAutoStartCamera();
-        } else {
-          isProcessingScan = false;
-        }
-      }, 1800);
-    } else {
-      alert("Siswa tidak ditemukan!");
+  if (student) {
+    if (student.active !== undefined && student.active === false) {
+      alert(`Presensi Gagal! Siswa (${student.nama}) berstatus NON-AKTIF.`);
       setTimeout(() => { isProcessingScan = false; }, 1500);
+      return;
     }
-  };
+
+    const studentNpsn = String(student.npsn || npsn || "").replace(/\s+/g, "").trim();
+    const queueId = studentNpsn ? `${studentNpsn}_${dateStr}_${student.id_siswa}` : `${dateStr}_${student.id_siswa}`;
+
+    const sameStudentDateScope = (r) => {
+      if (!r) return false;
+      const sameId =
+        String(r.id_siswa || "").trim().toUpperCase() ===
+        String(student.id_siswa || "").trim().toUpperCase();
+      const sameDate = formatCleanDateLocal(r.tanggal) === dateStr;
+      const rNpsn = String(r.npsn || "").replace(/\s+/g, "").trim();
+      const sameNpsn = !studentNpsn || !rNpsn || rNpsn === studentNpsn;
+      return sameId && sameDate && sameNpsn;
+    };
+
+    const existing = fetchedTodayAttendance.find(sameStudentDateScope);
+    const isDuplicateSessionScan = Boolean(
+      existing &&
+      ((currentScanSession === "PAGI" && String(existing.jam_pagi || "").trim()) ||
+        (currentScanSession === "SIANG" && String(existing.jam_siang || "").trim()))
+    );
+
+    let jamPagi = existing ? (existing.jam_pagi || "") : "";
+    let statusPagi = existing ? (existing.status_pagi || "") : "";
+    let jamSiang = existing ? (existing.jam_siang || "") : "";
+    let statusSiang = existing ? (existing.status_siang || "") : "";
+
+    if (currentScanSession === "PAGI") {
+      jamPagi = timeStr;
+      statusPagi = computedStatus;
+    } else if (currentScanSession === "SIANG") {
+      jamSiang = timeStr;
+      statusSiang = computedStatus;
+    }
+
+    const statusAkhir = computeScannerStatusAkhir(statusPagi, statusSiang, jamSiang, computedStatus);
+
+    const record = {
+      queue_id: queueId,
+      npsn: studentNpsn,
+      sekolah_id: student.sekolah_id || schoolId,
+      tanggal: dateStr,
+      jam: timeStr,
+      id_siswa: student.id_siswa,
+      nama: student.nama,
+      kelas: student.kelas,
+      sesi: currentScanSession,
+      status_presensi: statusAkhir,
+      status_pagi: statusPagi,
+      jam_pagi: jamPagi,
+      status_siang: statusSiang,
+      jam_siang: jamSiang,
+      status_akhir: statusAkhir,
+      timestamp: Date.now()
+    };
+
+    await saveToAttendanceQueue(record);
+    await saveToLocalHistoryDB(record);
+
+    fetchedTodayAttendance = fetchedTodayAttendance.filter((r) => !sameStudentDateScope(r));
+    fetchedTodayAttendance.push(record);
+
+    let syncedOnline = false;
+    if (navigator.onLine) {
+      try {
+        await syncQueueAndFinalizeSafe();
+        syncedOnline = true;
+      } catch (err) {
+        console.warn("Sinkronisasi antrean tertunda:", err);
+      }
+    }
+
+    if (syncedOnline && !isDuplicateSessionScan) {
+      triggerParentNotify({
+        npsn: studentNpsn,
+        sekolah_id: student.sekolah_id || schoolId || null,
+        siswa_id: student.db_id || student.siswa_id || student.id || null,
+        kode_aktivasi: student.kode_aktivasi || "",
+        nama_siswa: student.nama_lengkap || student.nama,
+        kelas: student.nama_kelas || student.kelas,
+        sesi: currentScanSession,
+        status_kehadiran: computedStatus,
+        tanggal: dateStr,
+        waktu: timeStr
+      });
+    }
+
+    document.getElementById("res-nama").innerText = student.nama;
+    document.getElementById("res-nisn").innerText = student.nisn || "-";
+    document.getElementById("res-kelas").innerText = student.kelas;
+    document.getElementById("res-jam-scan").innerText = timeStr;
+
+    const statusCardBox = document.getElementById("status-card-box");
+    const badgeBox = document.getElementById("res-badge-box");
+    const statusText = document.getElementById("res-presensi-status");
+    statusText.innerText = computedStatus;
+
+    if (computedStatus === "TERLAMBAT") {
+      statusCardBox.className = "bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center shadow-sm space-y-2";
+      badgeBox.className = "text-amber-600 font-extrabold text-xl";
+    } else {
+      statusCardBox.className = "bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center shadow-sm space-y-2";
+      badgeBox.className = "text-emerald-600 font-extrabold text-xl";
+    }
+
+    toggleView("success");
+
+    setTimeout(async () => {
+      const successView = document.getElementById("view-success");
+      if (successView && !successView.classList.contains("hidden")) {
+        await nextScanAndAutoStartCamera();
+      } else {
+        isProcessingScan = false;
+      }
+    }, 1800);
+  } else {
+    alert("Siswa tidak ditemukan!");
+    setTimeout(() => { isProcessingScan = false; }, 1500);
+  }
 }
 
 function getHolidayBannerDateSafe() {
