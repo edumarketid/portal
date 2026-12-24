@@ -272,11 +272,11 @@
     <div class="toolbar-group">
       <label>
         NPSN
-        <input id="inpNpsn" type="text" value="40404230" style="width: 105px;" />
+        <input id="inpNpsn" type="text" placeholder="Contoh: 40404230" style="width: 125px;" />
       </label>
       <label>
         Nama Sekolah
-        <input id="inpSekolah" type="text" value="SMKN 1 WAKATOBI" style="width: 175px;" />
+        <input id="inpSekolah" type="text" placeholder="Otomatis dari NPSN / Supabase" style="width: 205px;" />
       </label>
       <label>
         Filter Kelas
@@ -300,7 +300,7 @@
     <summary>Sumber Data Siswa (JSON / Baris: Nama | Kelas | Kode Aktivasi — default berisi data uji)</summary>
     <textarea id="txtData"></textarea>
     <div id="statusNote" class="status-note">
-      Menampilkan slip uji awal. Klik <strong>Muat dari Supabase</strong> jika tabel <code>siswa</code> memiliki kolom <code>nama</code>, <code>kelas</code>, <code>kode_aktivasi</code>, <code>npsn</code>, atau edit teks di atas lalu klik <strong>Terapkan Teks</strong>.
+      Menyiapkan identitas sekolah dan data slip...
     </div>
   </details>
 
@@ -331,6 +331,74 @@
     const elStatus = document.getElementById("statusNote");
 
     elTxt.value = JSON.stringify(SAMPLE_DATA, null, 2);
+
+    function supabaseHeaders() {
+      return {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+      };
+    }
+
+    // Ambil NPSN & Nama Sekolah dari URL / localStorage
+    function initSchoolFromContext() {
+      const params = new URLSearchParams(location.search);
+      const urlNpsn = (params.get("npsn") || "").trim();
+      const urlSekolah = (params.get("sekolah") || params.get("nama_sekolah") || "").trim();
+
+      const storedNpsn = (
+        localStorage.getItem("eduhadir_npsn") ||
+        localStorage.getItem("npsn") ||
+        ""
+      ).trim();
+
+      const storedSekolah = (
+        localStorage.getItem("eduhadir_nama_sekolah") ||
+        localStorage.getItem("eduhadir_school_name") ||
+        localStorage.getItem("nama_sekolah") ||
+        localStorage.getItem("school_name") ||
+        ""
+      ).trim();
+
+      elNpsn.value = urlNpsn || storedNpsn || "";
+      elSekolah.value = urlSekolah || storedSekolah || "";
+    }
+
+    // Otomatis cari nama sekolah di Supabase berdasarkan NPSN
+    async function fetchSchoolNameFromSupabase(npsn) {
+      const cleanNpsn = String(npsn || "").trim();
+      if (!cleanNpsn) return "";
+
+      const candidates = [
+        { table: "sekolah", cols: "nama_sekolah,nama" },
+        { table: "profil_sekolah", cols: "nama_sekolah,nama" },
+        { table: "pengaturan_sekolah", cols: "nama_sekolah,nama" },
+        { table: "schools", cols: "nama_sekolah,name,nama" }
+      ];
+
+      for (const c of candidates) {
+        try {
+          const url = `${SUPABASE_URL}/rest/v1/${c.table}?select=${c.cols}&npsn=eq.${encodeURIComponent(cleanNpsn)}&limit=1`;
+          const res = await fetch(url, { headers: supabaseHeaders() });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const row = data[0];
+            const foundName = (row.nama_sekolah || row.nama || row.name || "").trim();
+            if (foundName) {
+              elSekolah.value = foundName;
+              try {
+                localStorage.setItem("eduhadir_npsn", cleanNpsn);
+                localStorage.setItem("eduhadir_nama_sekolah", foundName);
+              } catch (_) {}
+              return foundName;
+            }
+          }
+        } catch (_) {
+          // Lanjut ke kandidat tabel berikutnya
+        }
+      }
+      return "";
+    }
 
     // Generator QR Code deterministik (pola matriks blok SVG agar siap scan/cetak offline)
     function buildQrSvg(text) {
@@ -478,19 +546,27 @@
     }
 
     async function loadFromSupabase() {
-      const npsn = encodeURIComponent(elNpsn.value.trim());
-      const url = `${SUPABASE_URL}/rest/v1/siswa?select=nama,kelas,kode_aktivasi&npsn=eq.${npsn}&kode_aktivasi=not.is.null&order=kelas.asc,nama.asc`;
-      elStatus.textContent = "Memuat data siswa dari Supabase...";
+      const rawNpsn = elNpsn.value.trim();
+      if (!rawNpsn) {
+        elStatus.textContent = "Isi NPSN terlebih dahulu sebelum memuat data dari Supabase.";
+        return;
+      }
+
+      elStatus.textContent = `Memuat identitas sekolah & data siswa untuk NPSN ${rawNpsn}...`;
+
+      // 1. Pastikan nama sekolah terisi otomatis dari Supabase bila belum ada
+      if (!elSekolah.value.trim()) {
+        await fetchSchoolNameFromSupabase(rawNpsn);
+      }
+
+      // 2. Ambil daftar siswa berdasarkan NPSN
+      const url = `${SUPABASE_URL}/rest/v1/siswa?select=nama,kelas,kode_aktivasi&npsn=eq.${encodeURIComponent(rawNpsn)}&kode_aktivasi=not.is.null&order=kelas.asc,nama.asc`;
       try {
-        const res = await fetch(url, {
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-          }
-        });
+        const res = await fetch(url, { headers: supabaseHeaders() });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (!Array.isArray(data) || !data.length) {
+          renderSheets();
           elStatus.textContent = "Tidak ada baris siswa berkode aktivasi untuk NPSN tersebut.";
           return;
         }
@@ -502,8 +578,9 @@
         elTxt.value = JSON.stringify(allRows, null, 2);
         refreshKelasOptions();
         renderSheets();
-        elStatus.textContent = `Berhasil memuat ${allRows.length} siswa dari Supabase.`;
+        elStatus.textContent = `Berhasil memuat ${allRows.length} siswa dari ${elSekolah.value.trim() || rawNpsn}.`;
       } catch (err) {
+        renderSheets();
         elStatus.textContent = `Gagal memuat dari Supabase (${err.message}). Gunakan input teks/JSON manual.`;
       }
     }
@@ -523,10 +600,24 @@
 
     document.getElementById("btnMuatSupabase").addEventListener("click", loadFromSupabase);
     document.getElementById("btnCetak").addEventListener("click", () => window.print());
-    [elNpsn, elSekolah, elKelas, elUrl].forEach((el) => el.addEventListener("change", renderSheets));
+    elNpsn.addEventListener("change", async () => {
+      elSekolah.value = "";
+      await fetchSchoolNameFromSupabase(elNpsn.value);
+      renderSheets();
+    });
+    [elSekolah, elKelas, elUrl].forEach((el) => el.addEventListener("change", renderSheets));
 
-    refreshKelasOptions();
-    renderSheets();
+    (async () => {
+      initSchoolFromContext();
+      if (elNpsn.value.trim()) {
+        await fetchSchoolNameFromSupabase(elNpsn.value);
+      }
+      refreshKelasOptions();
+      renderSheets();
+      elStatus.textContent = elSekolah.value.trim()
+        ? `Sekolah terdeteksi otomatis: ${elSekolah.value.trim()} (NPSN ${elNpsn.value.trim() || "-"}). Klik Muat dari Supabase untuk mengambil siswa.`
+        : "Isi NPSN lalu klik Muat dari Supabase, atau kirim parameter ?npsn=...&sekolah=... dari app.js.";
+    })();
   </script>
 </body>
 </html>
