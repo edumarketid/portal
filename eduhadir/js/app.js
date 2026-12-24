@@ -3274,10 +3274,7 @@ window.checkAndFinalizeAttendanceAfterCutoff = checkAndFinalizeAttendanceAfterCu
 
 // Tempel di bagian paling bawah file JS yang ada
 function bukaHalamanCetakAktivasi() {
-  const npsn =
-    (typeof currentSchoolNpsn !== "undefined" && currentSchoolNpsn) ||
-    localStorage.getItem("eduhadir_npsn") ||
-    "40404230";
-  const url = `cetak-aktivasi.html?npsn=${encodeURIComponent(npsn)}`;
-  window.open(url, "_blank", "noopener,noreferrer");
+  const npsn = (typeof currentSchoolNpsn !== "undefined" && currentSchoolNpsn) || localStorage.getItem("eduhadir_npsn") || "";
+  const sekolah = (typeof currentSchoolName !== "undefined" && currentSchoolName) || localStorage.getItem("eduhadir_nama_sekolah") || "";
+  window.open(`./cetak-aktivasi.html?npsn=${encodeURIComponent(npsn)}&sekolah=${encodeURIComponent(sekolah)}`, "_blank");
 }
