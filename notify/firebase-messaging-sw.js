@@ -13,13 +13,31 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
-  const title = payload.notification?.title || 'EduHadir';
+  // Jika payload sudah punya `notification`, FCM Web Push biasanya menampilkannya otomatis.
+  // Tampilkan manual hanya untuk pesan data-only agar tidak gagal/dobel.
+  if (payload && payload.notification) return;
+
+  const data = payload?.data || {};
+  const title = data.title || 'EduHadir';
   const options = {
-    body: payload.notification?.body || 'Ada pembaruan kehadiran siswa.',
-    icon: payload.notification?.icon || './icon-192.png',
-    badge: payload.notification?.badge || './icon-192.png',
-    data: payload.data || {}
+    body: data.body || 'Ada pembaruan kehadiran siswa.',
+    icon: '/notify/icon-192.png',
+    badge: '/notify/icon-192.png',
+    data
   };
 
-  self.registration.showNotification(title, options);
+  return self.registration.showNotification(title, options);
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification?.data?.url || '/notify/';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      if (clients.openWindow) return clients.openWindow(targetUrl);
+    })
+  );
 });
