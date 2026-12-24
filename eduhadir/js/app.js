@@ -6,6 +6,14 @@ function bukaHalamanCetakQR() {
   window.open("./kartuqrcode.html", "_blank");
 }
 
+function bukaHalamanCetakAktivasi() {
+  const npsn =
+    (typeof currentSchoolNpsn !== "undefined" && currentSchoolNpsn) ||
+    localStorage.getItem("eduhadir_npsn") ||
+    "40404230";
+  window.open(`./cetak-aktivasi.html?npsn=${encodeURIComponent(npsn)}`, "_blank");
+}
+
 function computeAutoAcademicPeriod(dateObj = new Date()) {
   const dt = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
   const year = dt.getFullYear();
@@ -1091,6 +1099,7 @@ function renderMenuModalGrid() {
     { label: "Pindah/Naik Kelas", icon: "fa-graduation-cap", color: "purple", action: "toggleView('promotion')", adminOnly: true },
     { label: "Laporan Rekap", icon: "fa-file-invoice", color: "blue", action: "bukaHalamanLaporan()", adminOnly: true },
     { label: "Cetak QR Code", icon: "fa-print", color: "indigo", action: "bukaHalamanCetakQR()", adminOnly: true },
+    { label: "Kode Aktivasi", icon: "fa-bell", color: "teal", action: "bukaHalamanCetakAktivasi()", adminOnly: true },
     { label: "Ganti PIN Sekolah", icon: "fa-key", color: "amber", action: "openChangeSchoolPinModal()", adminOnly: true },
     { label: "Kirim Presensi Ke Wali", icon: "fa-brands fa-whatsapp", color: "emerald", action: "openWaWaliBroadcastModal('PAGI')", adminOnly: false },
     { label: "Tentang Aplikasi", icon: "fa-circle-info", color: "teal", action: "toggleView('about')", adminOnly: false },
@@ -3261,3 +3270,14 @@ if (typeof renderDashboardView === "function" && !window.__eduhadirSummaryWrappe
 }
 
 window.checkAndFinalizeAttendanceAfterCutoff = checkAndFinalizeAttendanceAfterCutoff;
+
+
+// Tempel di bagian paling bawah file JS yang ada
+function bukaHalamanCetakAktivasi() {
+  const npsn =
+    (typeof currentSchoolNpsn !== "undefined" && currentSchoolNpsn) ||
+    localStorage.getItem("eduhadir_npsn") ||
+    "40404230";
+  const url = `cetak-aktivasi.html?npsn=${encodeURIComponent(npsn)}`;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
