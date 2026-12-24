@@ -13,16 +13,13 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
-  // Jika payload sudah punya `notification`, FCM Web Push biasanya menampilkannya otomatis.
-  // Tampilkan manual hanya untuk pesan data-only agar tidak gagal/dobel.
-  if (payload && payload.notification) return;
-
   const data = payload?.data || {};
   const title = data.title || 'EduHadir';
   const options = {
     body: data.body || 'Ada pembaruan kehadiran siswa.',
-    icon: '/notify/icon-192.png',
-    badge: '/notify/icon-192.png',
+    icon: data.icon || '/notify/icon-192.png',
+    badge: data.badge || '/notify/icon-192.png',
+    tag: `eduhadir-${data.kode_aktivasi || 'notif'}-${data.tanggal || ''}-${data.status_kehadiran || ''}`,
     data
   };
 
