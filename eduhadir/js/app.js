@@ -1103,6 +1103,7 @@ function renderMenuModalGrid() {
     { label: "Ganti PIN Sekolah", icon: "fa-key", color: "amber", action: "openChangeSchoolPinModal()", adminOnly: true },
     { label: "Kirim Presensi Ke Wali", icon: "fa-brands fa-whatsapp", color: "emerald", action: "openWaWaliBroadcastModal('PAGI')", adminOnly: false },
     { label: "Tentang Aplikasi", icon: "fa-circle-info", color: "teal", action: "toggleView('about')", adminOnly: false },
+    { label: "Baca Panduan", icon: "fa-book-open", color: "blue", action: "window.location.href='baca-panduan.html'", adminOnly: false },
     { label: "Pengaturan", icon: "fa-gear", color: "purple", action: "toggleView('settings')", adminOnly: true }
   ];
 
