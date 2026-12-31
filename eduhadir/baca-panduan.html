@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panduan Penggunaan EduHadir</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+      }
+      .print-card {
+        box-shadow: none !important;
+        border: 1px solid #e2e8f0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen">
+
+  <!-- Navbar / Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-10 no-print">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition" title="Kembali ke Aplikasi">
+          <i class="fa-solid fa-arrow-left"></i>
+        </a>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Panduan EduHadir</h1>
+          <p class="text-xs text-slate-500">Dokumentasi Penggunaan Aplikasi</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="window.print()" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition shadow-sm">
+          <i class="fa-solid fa-print"></i>
+          <span class="hidden sm:inline">Cetak</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Konten Utama -->
+  <main class="max-w-4xl mx-auto px-4 py-6 sm:py-8 space-y-6">
+
+    <!-- Hero Banner -->
+    <section class="bg-gradient-to-br from-indigo-600 to-blue-700 rounded-2xl p-6 sm:p-8 text-white shadow-md print-card">
+      <div class="flex items-start gap-4">
+        <div class="hidden sm:flex items-center justify-center w-12 h-12 rounded-xl bg-white/15 backdrop-blur-sm shrink-0">
+          <i class="fa-solid fa-book-open text-2xl"></i>
+        </div>
+        <div>
+          <h2 class="text-xl sm:text-2xl font-bold mb-2">Panduan Penggunaan EduHadir</h2>
+          <p class="text-indigo-100 text-sm sm:text-base leading-relaxed">
+            EduHadir adalah aplikasi presensi berbasis QR Code <em>offline-first</em> yang dilengkapi <strong>EduHadir Notify</strong> (notifikasi kehadiran ke HP orang tua) dan fitur cetak slip aktivasi F4.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bagian 1 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm print-card">
+      <div class="flex items-center gap-3 mb-4">
+        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-sm shrink-0">1</span>
+        <h3 class="text-lg font-bold text-slate-900">Persiapan Awal Sekolah (Sekali di Awal)</h3>
+      </div>
+
+      <ol class="space-y-4 text-sm sm:text-base text-slate-700 list-decimal list-inside">
+        <li>
+          <span class="font-semibold text-slate-900">Lengkapi Identitas Sekolah:</span>
+          Pastikan NPSN, Nama Sekolah, Kepala Sekolah &amp; NIP, serta PIN Sekolah sudah sesuai di menu <span class="font-medium text-indigo-700">Pengaturan</span>.
+        </li>
+        <li>
+          <span class="font-semibold text-slate-900">Lengkapi dan Sesuaikan Waktu Jam Presensi per Hari:</span>
+          Atur sesuai aturan yang berlaku di sekolah:
+          <ul class="mt-2 ml-5 space-y-1.5 list-disc text-slate-600">
+            <li><strong class="text-slate-800">Jam Mulai Pagi:</strong> mengatur waktu mulai presensi pagi.</li>
+            <li><strong class="text-slate-800">Jam Tolerasi Pagi:</strong> mengatur batas waktu status keterlambatan siswa.</li>
+            <li><strong class="text-slate-800">Jam Mulai Siang:</strong> mengatur waktu mulai presensi siang.</li>
+            <li><strong class="text-slate-800">Jam Batas Siang:</strong> mengatur batas waktu presensi siang berakhir.</li>
+          </ul>
+        </li>
+        <li>
+          <span class="font-semibold text-slate-900">Input &amp; Validasi Data Siswa:</span>
+          <ul class="mt-2 ml-5 space-y-1.5 list-disc text-slate-600">
+            <li>Gunakan <strong class="text-slate-800">Tambah Siswa</strong> untuk input satuan atau <strong class="text-slate-800">Unggah Kolektif</strong> untuk data banyak siswa.</li>
+            <li>Pastikan setiap siswa memiliki <strong>Kelas</strong> dan <strong>Kode Aktivasi</strong> yang unik.</li>
+          </ul>
+        </li>
+        <li>
+          <span class="font-semibold text-slate-900">Atur Hari Libur:</span>
+          Daftarkan tanggal libur nasional atau libur sekolah di menu <span class="font-medium text-amber-700">Atur Hari Libur</span> agar tidak memicu catatan alpa/ketidakhadiran.
+        </li>
+      </ol>
+    </section>
+
+    <!-- Bagian 2 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm print-card">
+      <div class="flex items-center gap-3 mb-4">
+        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-teal-100 text-teal-700 font-bold text-sm shrink-0">2</span>
+        <h3 class="text-lg font-bold text-slate-900">Cetak &amp; Bagikan Kode Aktivasi Wali Murid</h3>
+      </div>
+
+      <ol class="space-y-3 text-sm sm:text-base text-slate-700 list-decimal list-inside">
+        <li>Buka <strong class="text-slate-900">Menu Admin → Kode Aktivasi</strong>.</li>
+        <li>Pastikan NPSN dan Nama Sekolah sudah terbaca otomatis (atau klik <strong class="text-slate-900">Muat dari Database</strong> dan filter per kelas).</li>
+        <li>Klik <strong class="text-slate-900">Cetak F4</strong> (kertas 215×330 mm, 10 slip per lembar), lalu gunting dan bagikan lewat wali kelas.</li>
+        <li>
+          Minta wali murid <strong class="text-slate-900">1 kali saja</strong> memindai QR / membuka <code class="px-1.5 py-0.5 rounded bg-slate-100 text-teal-700 font-mono text-xs sm:text-sm">edumarket.id/notify</code>, memasukkan kode aktivasi anak, lalu memilih <strong class="text-slate-900">Izinkan / Allow</strong>. Setelah aktif, halaman boleh ditutup.
+          <div class="mt-2 ml-4 p-3 rounded-xl bg-teal-50 border border-teal-100 text-teal-800 text-xs sm:text-sm flex items-start gap-2">
+            <i class="fa-brands fa-apple text-base mt-0.5 shrink-0"></i>
+            <span>Untuk pengguna <strong>iPhone/Safari</strong>: pilih <strong>Bagikan</strong> lalu <strong>Tambahkan ke Layar Utama</strong> terlebih dahulu.</span>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Bagian 3 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm print-card">
+      <div class="flex items-center gap-3 mb-4">
+        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 font-bold text-sm shrink-0">3</span>
+        <h3 class="text-lg font-bold text-slate-900">Presensi Harian (Scan QR)</h3>
+      </div>
+
+      <ol class="space-y-3 text-sm sm:text-base text-slate-700 list-decimal list-inside">
+        <li>Tekan tombol <strong class="text-slate-900">Scan QR</strong> di tengah bilah navigasi bawah.</li>
+        <li>Arahkan kamera ke kartu QR siswa (masuk atau pulang).</li>
+        <li>Sistem otomatis memeriksa presensi dan memicu notifikasi ke perangkat wali murid yang aktif.</li>
+        <li>
+          <span class="font-semibold text-slate-900">Jika internet terganggu:</span>
+          Presensi tetap tersimpan di antrean lokal perangkat dan akan tersinkronisasi otomatis saat koneksi kembali normal.
+        </li>
+      </ol>
+    </section>
+
+    <!-- Bagian 4 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm print-card">
+      <div class="flex items-center gap-3 mb-4">
+        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-100 text-blue-700 font-bold text-sm shrink-0">4</span>
+        <h3 class="text-lg font-bold text-slate-900">Pemantauan, Tindak Lanjut &amp; Laporan</h3>
+      </div>
+
+      <div class="grid sm:grid-cols-2 gap-3 text-sm">
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center gap-2 font-semibold text-slate-900 mb-1">
+            <i class="fa-solid fa-user-shield text-rose-500"></i>
+            <span>Monitoring &amp; Tindak Lanjut</span>
+          </div>
+          <p class="text-slate-600">Pantau kehadiran harian di dasbor dan gunakan <strong>Tindak Lanjut</strong> untuk siswa yang perlu perhatian khusus.</p>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center gap-2 font-semibold text-slate-900 mb-1">
+            <i class="fa-solid fa-graduation-cap text-purple-600"></i>
+            <span>Kenaikan / Pindah Kelas</span>
+          </div>
+          <p class="text-slate-600">Gunakan <strong>Pindah/Naik Kelas</strong> di pergantian tahun ajaran atau <strong>Edit Data Siswa</strong> untuk koreksi identitas.</p>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center gap-2 font-semibold text-slate-900 mb-1">
+            <i class="fa-solid fa-file-invoice text-blue-600"></i>
+            <span>Cetak Kartu &amp; Rekap</span>
+          </div>
+          <p class="text-slate-600">Gunakan <strong>Cetak QR Code</strong> untuk kartu siswa dan <strong>Laporan Rekap</strong> untuk rekapitulasi periode tertentu.</p>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center gap-2 font-semibold text-slate-900 mb-1">
+            <i class="fa-brands fa-whatsapp text-emerald-600"></i>
+            <span>Pemberitahuan Tambahan</span>
+          </div>
+          <p class="text-slate-600">Gunakan <strong>Kirim Presensi Ke Wali</strong> bila perlu mengirim ringkasan lewat WhatsApp.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bagian 5 -->
+    <section class="bg-amber-50 rounded-2xl border border-amber-200 p-5 sm:p-6 shadow-sm print-card">
+      <div class="flex items-center gap-3 mb-4">
+        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-200 text-amber-800 font-bold text-sm shrink-0">5</span>
+        <h3 class="text-lg font-bold text-amber-950">Hal Penting yang Perlu Diingat</h3>
+      </div>
+
+      <ul class="space-y-3 text-sm sm:text-base text-amber-900 list-disc list-inside">
+        <li>Aktivasi ulang hanya perlu dilakukan jika wali murid <strong>ganti HP</strong>, <strong>menghapus data browser</strong>, atau <strong>mencabut izin notifikasi</strong>.</li>
+        <li>
+          <strong>Keamanan &amp; Akun:</strong> Jaga kerahasiaan username, password, dan PIN Sekolah.
+          Hubungi admin/pengelola EduHadir di
+          <a href="https://wa.me/6285298875399" target="_blank" rel="noopener noreferrer" class="font-semibold underline hover:text-amber-700">085298875399</a>
+          bila terjadi kendala teknis.
+        </li>
+      </ul>
+    </section>
+
+    <!-- Footer Kembali -->
+    <div class="text-center pt-2 pb-6 no-print">
+      <a href="index.html" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium text-sm shadow-sm transition">
+        <i class="fa-solid fa-arrow-left"></i>
+        Kembali ke Aplikasi EduHadir
+      </a>
+    </div>
+
+  </main>
+
+</body>
+</html>
